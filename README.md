@@ -191,8 +191,28 @@ costs more on top. Suspects:
   serializing emulation and rendering.
 - Page flip waits in the drm context.
 
-Next: time each stage per frame on the device (core, upload, draw, swap,
-flip wait).
+Stage timing (`profile.sh`, `RETROARCH_N72_TIMING=1`, ms per frame, averages):
+
+| Stage | SNES | SNES, audio off | NES |
+|---|---|---|---|
+| upload | 9.2 | 9.2 | 3.2 |
+| draw | 0.15 | 0.15 | 0.15 |
+| EGL swap | 0.9 | 0.9 | 0.9 |
+| wait, no free buffer | 18.5 | 6.6 | 7.0 |
+| outside video (core, audio, frontend) | 19.5 | 17.1 | 21.6 |
+| GPU render (N72_GLES_STATS, synchronous) | 4.2 | | 4.3 |
+
+1. n72-gles `gbm_surface_has_free_buffers` counts only FREE bos. Mesa
+   counts every bo the client hasn't locked, so with three buffers
+   RetroArch blocks for a flip every frame.
+2. The RGB565 sub-image upload costs 3–9 ms: per-pixel writes into an
+   uncached, twiddled store, plus possibly a GPU sync.
+3. SNES with audio off spends 17 ms outside video, against 5.7 ms with
+   null video. That needs perf.
+
+(1) and (2) are being fixed in n72-gles on branch `retro-stream`
+(worktree `.wt-gles-retro`), for review by n72-gles' owner. (3) waits
+for the perf kernel (`perfprof.sh`).
 
 ## Measuring (phase 0)
 
