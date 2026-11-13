@@ -12,7 +12,7 @@ PNGs, overlay .cfg) but not its menus.
 |---|---|---|
 | 0 | Build RetroArch + cores, measure core speed on the device | builds done; device runs need test games |
 | 1 | gl1 video driver ported to GLES 1.1, KMS/GBM context, rotation | code done, builds; needs the device |
-| 2 | udev multitouch for overlays, Material You overlay set | multitouch patch done (not device-tested) |
+| 2 | udev multitouch for overlays, Material You overlay set | patch 0004 and overlays done (not device-tested) |
 | 3 | Games app in n72-ui | |
 | 4 | Home = pause panel (+ core-option / slot commands) | |
 | 5 | Polish | |
@@ -103,6 +103,20 @@ Device tests (phase 1): `/root/retro/play.sh CORE ROM [SECS]` with
 - picodrive's Makefile took "clang" to mean Apple's ld64 (`-Wl,-map`); patch
   0001 decides by OS instead.
 - Checked under `qemu-arm -cpu arm1176`: every core loads and initialises.
+
+## Overlays (phase 2)
+
+`tools/mkoverlay.py` (the `overlays` step, Pillow in the container) draws
+a Material You gamepad in RetroArch's overlay format for every n72-ui
+accent, dark and light: `n72-<accent>-<dark|light>/retropad.cfg`. It uses
+n72-ui's tone formula and roles (A is in the primary container, the other
+face buttons in the secondary, the d-pad, shoulders, Start and Select in
+the highest surface container), with Montserrat labels. There's one picture
+per control, so RetroArch highlights the pressed one (`alpha_mod`), and
+pressed hit boxes grow (`range_mod`). The d-pad is one picture over nine
+invisible hit boxes (diagonals included). `preview.png` in each set shows
+the layout. It covers the SNES pad (A B X Y, L R, Start, Select). Layouts
+for other systems come with the frontend.
 
 ## Measuring (phase 0)
 

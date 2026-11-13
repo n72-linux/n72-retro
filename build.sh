@@ -18,7 +18,7 @@ SRC=$ROOT/alpine-work/src/retro
 OUT=$ROOT/n72-retro-build
 HOST=armv6-alpine-linux-musleabihf
 J=$(nproc)
-STEPS=${*:-"retroarch fceumm gambatte snes9x2005 picodrive gpsp pcsx_rearmed mame2003_plus kit"}
+STEPS=${*:-"retroarch fceumm gambatte snes9x2005 picodrive gpsp pcsx_rearmed mame2003_plus overlays kit"}
 
 # repository  commit (or tag)  for each step
 pin() {
@@ -189,10 +189,18 @@ for s in $STEPS; do
 		prepare mame2003_plus
 		MK=Makefile core_make ARCH=arm
 		put_core mame2003_plus_libretro.so ;;
+	overlays)
+		# Material You gamepad overlays, every n72-ui accent, dark and light
+		apk add -q --cache-dir $ROOT/alpine-work/apk-cache py3-pillow >/dev/null
+		rm -rf $OUT/out/overlays
+		python3 $NR/tools/mkoverlay.py $OUT/out/overlays \
+			$ROOT/lvgl-src/lvgl/scripts/built_in_font/Montserrat-Medium.ttf | tail -1
+		;;
 	kit)
 		# the phase 0 kit for the device: /root/retro/{bin,cores} + bench tools
 		K=/build/kit/root/retro; rm -rf /build/kit; mkdir -p $K
 		cp -a $OUT/out/bin $OUT/out/cores $K/
+		[ -d $OUT/out/overlays ] && cp -a $OUT/out/overlays $K/
 		cp $NR/tools/bench.cfg $NR/tools/corebench.sh $NR/tools/play.cfg $NR/tools/play.sh $K/
 		tar -C /build/kit -czf $OUT/n72-retro-kit.tar.gz --numeric-owner .
 		ls -l $OUT/n72-retro-kit.tar.gz ;;
