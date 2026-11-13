@@ -1,0 +1,234 @@
+From 3959a575683d5a14d4f9551c3cecb240aaaf36fc Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 04:27:24 +0530
+Subject: [PATCH 7/7] RETROARCH_N72_TIMING: per-stage frame timing (gl1 on GLES
+ 1.1, KMS)
+
+Averages and maxima every 120 frames on stderr: upload, draw, EGL swap,
+the waits for page flips, the whole video frame and the period between
+frames (the rest of it is the core and audio).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gfx/common/drm_common.c       | 65 +++++++++++++++++++++++++++++++++++
+ gfx/common/drm_common.h       | 13 +++++++
+ gfx/drivers/gl1.c             | 31 +++++++++++++++++
+ gfx/drivers_context/drm_ctx.c | 13 +++++++
+ 4 files changed, 122 insertions(+)
+
+diff --git a/gfx/common/drm_common.c b/gfx/common/drm_common.c
+index 210527f..a28bf0e 100644
+--- a/gfx/common/drm_common.c
++++ b/gfx/common/drm_common.c
+@@ -312,3 +312,68 @@ done:
+    g_drm_rotation = applied;
+    return applied;
+ }
++
++/* ---------------------------------------------- RETROARCH_N72_TIMING */
++
++#include <time.h>
++#include <stdio.h>
++#include <stdlib.h>
++
++static int      n72t_enabled = -1;
++static uint64_t n72t_sum[N72T_COUNT], n72t_max[N72T_COUNT];
++static uint64_t n72t_last_end, n72t_period_sum, n72t_period_max;
++static unsigned n72t_frames;
++
++bool n72t_on(void)
++{
++   if (n72t_enabled < 0)
++      n72t_enabled = getenv("RETROARCH_N72_TIMING") != NULL;
++   return n72t_enabled > 0;
++}
++
++uint64_t n72t_now(void)
++{
++   struct timespec ts;
++   clock_gettime(CLOCK_MONOTONIC, &ts);
++   return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
++}
++
++void n72t_add(int stage, uint64_t since)
++{
++   uint64_t d = n72t_now() - since;
++   n72t_sum[stage] += d;
++   if (d > n72t_max[stage])
++      n72t_max[stage] = d;
++}
++
++void n72t_frame_end(void)
++{
++   static const char *names[N72T_COUNT] = {
++      "upload", "draw", "eglswap", "wait-prev-flip", "wait-no-buffer", "video" };
++   uint64_t now = n72t_now();
++   unsigned i;
++
++   if (n72t_last_end)
++   {
++      uint64_t p = now - n72t_last_end;
++      n72t_period_sum += p;
++      if (p > n72t_period_max)
++         n72t_period_max = p;
++      n72t_frames++;
++   }
++   n72t_last_end = now;
++   if (n72t_frames < 120)
++      return;
++   fprintf(stderr, "[n72t] %u frames: period %.2f ms (max %.2f)",
++         n72t_frames, n72t_period_sum / 1000.0 / n72t_frames,
++         n72t_period_max / 1000.0);
++   for (i = 0; i < N72T_COUNT; i++)
++      fprintf(stderr, ", %s %.2f (%.2f)", names[i],
++            n72t_sum[i] / 1000.0 / n72t_frames, n72t_max[i] / 1000.0);
++   fprintf(stderr, " ms; core+audio %.2f\n",
++         (n72t_period_sum - n72t_sum[N72T_FRAME]) / 1000.0 / n72t_frames);
++   memset(n72t_sum, 0, sizeof(n72t_sum));
++   memset(n72t_max, 0, sizeof(n72t_max));
++   n72t_period_sum = n72t_period_max = 0;
++   n72t_frames = 0;
++}
+diff --git a/gfx/common/drm_common.h b/gfx/common/drm_common.h
+index 7c2327b..3279e91 100644
+--- a/gfx/common/drm_common.h
++++ b/gfx/common/drm_common.h
+@@ -66,6 +66,19 @@ void drm_free(void);
+ enum rotation drm_set_plane_rotation(int fd, uint32_t crtc_id,
+       enum rotation rotation);
+ 
++/* RETROARCH_N72_TIMING=1: time the stages of each frame and print their
++ * averages every 120 frames (stderr). Stages: N72T_UPLOAD (the core's
++ * frame to the GPU), N72T_DRAW (draw calls), N72T_EGLSWAP, N72T_WAIT1 (wait
++ * for the previous flip before queueing), N72T_WAIT2 (wait after queueing,
++ * no free buffer), N72T_FRAME (the whole video_frame); n72t_frame_end()
++ * also takes the time between frames, whose rest is the core and audio. */
++enum { N72T_UPLOAD, N72T_DRAW, N72T_EGLSWAP, N72T_WAIT1, N72T_WAIT2,
++   N72T_FRAME, N72T_COUNT };
++bool n72t_on(void);
++uint64_t n72t_now(void);
++void n72t_add(int stage, uint64_t since);
++void n72t_frame_end(void);
++
+ /* What drm_set_plane_rotation() was last asked for, and applied. */
+ extern enum rotation g_drm_rotation_requested;
+ extern enum rotation g_drm_rotation;
+diff --git a/gfx/drivers/gl1.c b/gfx/drivers/gl1.c
+index 6bef8df..b86d882 100644
+--- a/gfx/drivers/gl1.c
++++ b/gfx/drivers/gl1.c
+@@ -84,6 +84,11 @@
+ #include "../video_thread_wrapper.h"
+ #endif
+ 
++#if defined(HAVE_OPENGLES1) && defined(HAVE_KMS)
++#include "../common/drm_common.h"   /* RETROARCH_N72_TIMING */
++#define GL1_N72T 1
++#endif
++
+ #ifdef VITA
+ #include <defines/psp_defines.h>
+ 
+@@ -1655,6 +1660,9 @@ static bool gl1_frame(void *data, const void *frame,
+    unsigned height                  = video_info->height;
+    bool draw                        = true;
+    bool do_swap                     = false;
++#ifdef GL1_N72T
++   uint64_t n72t_t0                 = n72t_on() ? n72t_now() : 0;
++#endif
+    gl1_t *gl1                       = (gl1_t*)data;
+    unsigned bits                    = gl1->video_bits;
+    unsigned pot_width               = 0;
+@@ -1742,7 +1750,16 @@ static bool gl1_frame(void *data, const void *frame,
+    if (draw && !gl1->video_buf)
+       gl1->video_buf = (unsigned char*)malloc(pot_width * pot_height * 4);
+    if (draw && gl1->video_buf)
++   {
++#ifdef GL1_N72T
++      uint64_t t = n72t_on() ? n72t_now() : 0;
++#endif
+       gl1_es_upload_frame(gl1, frame, width, height, pitch);
++#ifdef GL1_N72T
++      if (t)
++         n72t_add(N72T_UPLOAD, t);
++#endif
++   }
+    else
+ #endif
+    if (draw && gl1->video_buf)
+@@ -1782,9 +1799,16 @@ static bool gl1_frame(void *data, const void *frame,
+        * is drawn over it (menu, overlay, widgets) blends as before */
+       if (gl1->video_buf)
+       {
++#ifdef GL1_N72T
++         uint64_t t = n72t_on() ? n72t_now() : 0;
++#endif
+          glDisable(GL_BLEND);
+          gl1_draw_tex(gl1, pot_width, pot_height,
+                width, height, gl1->tex, NULL);
++#ifdef GL1_N72T
++         if (t)
++            n72t_add(N72T_DRAW, t);
++#endif
+       }
+       glEnable(GL_BLEND);
+       glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+@@ -1976,6 +2000,13 @@ static bool gl1_frame(void *data, const void *frame,
+       glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+       glClear(GL_COLOR_BUFFER_BIT);
+    }
++#ifdef GL1_N72T
++   if (n72t_t0)
++   {
++      n72t_add(N72T_FRAME, n72t_t0);
++      n72t_frame_end();
++   }
++#endif
+    return true;
+ }
+ 
+diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
+index 6f09d1e..96bc1e3 100644
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -614,9 +614,16 @@ static void gfx_ctx_drm_swap_buffers(void *data)
+       egl_bind_hw_render(&drm->egl, true);
+    }
+ 
++   bool timing = n72t_on();   /* RETROARCH_N72_TIMING */
++   uint64_t t  = timing ? n72t_now() : 0;
+ #ifdef HAVE_EGL
+    egl_swap_buffers(&drm->egl);
+ #endif
++   if (timing)
++   {
++      n72t_add(N72T_EGLSWAP, t);
++      t = n72t_now();
++   }
+ 
+    /* I guess we have to wait for flip to have taken
+     * place before another flip can be queued up.
+@@ -625,6 +632,8 @@ static void gfx_ctx_drm_swap_buffers(void *data)
+     * (nonblocking mode, so just drop the frame). */
+    if (gfx_ctx_drm_wait_flip(drm, drm->interval))
+       return;
++   if (timing)
++      n72t_add(N72T_WAIT1, t);
+ 
+    drm->waiting_for_flip = gfx_ctx_drm_queue_flip(drm);
+ 
+@@ -633,7 +642,11 @@ static void gfx_ctx_drm_swap_buffers(void *data)
+          && gbm_surface_has_free_buffers(drm->gbm_surface))
+       return;
+ 
++   if (timing)
++      t = n72t_now();
+    gfx_ctx_drm_wait_flip(drm, true);
++   if (timing)
++      n72t_add(N72T_WAIT2, t);
+ }
+ 
+ static void gfx_ctx_drm_get_video_size(void *data,
+-- 
+2.54.0 (Apple Git-157)
+
