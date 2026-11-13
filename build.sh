@@ -85,6 +85,10 @@ put_core() {
 	if llvm-readelf -d $1 | grep -q TEXTREL; then
 		echo "$1 has text relocations"; exit 1
 	fi
+	# nor initial-exec TLS: musl has no static TLS reserve for dlopen()
+	if llvm-readelf -r $1 | grep -q TLS_TPOFF; then
+		echo "$1 uses initial-exec TLS"; exit 1
+	fi
 	mkdir -p $OUT/out/cores $OUT/debug
 	cp $1 $OUT/debug/
 	cp $1 $OUT/out/cores/

@@ -1,0 +1,14 @@
+--- a/src/vidhrdw/stvvid.c	2026-11-14 02:44:02
++++ b/src/vidhrdw/stvvid.c	2026-11-14 02:44:02
+@@ -140,9 +140,10 @@
+ #ifdef STV_VIDEO_THREADS
+ #if defined(_MSC_VER)
+ #define VDP2_TLS __declspec(thread)
+-#elif defined(__GNUC__) && !defined(__APPLE__)
++#elif defined(__GNUC__) && !defined(__APPLE__) && defined(__GLIBC__)
+ /* static TLS: no call to look it up at each access (the core is a shared */
+ /* object), it stays small (a few hundred bytes) to fit when it is loaded */
++/* (glibc only: musl has no static TLS reserve for dlopen()ed libraries) */
+ #define VDP2_TLS __thread __attribute__((tls_model("initial-exec")))
+ #else
+ #define VDP2_TLS __thread

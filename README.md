@@ -10,7 +10,7 @@ PNGs, overlay .cfg) but not its menus.
 
 | Phase | What | State |
 |---|---|---|
-| 0 | Build RetroArch + cores, measure core speed on the device | builds done |
+| 0 | Build RetroArch + cores, measure core speed on the device | builds done; device runs need test games |
 | 1 | gl1 video driver ported to GLES 1.1, KMS/GBM context, rotation | |
 | 2 | udev multitouch for overlays, Material You overlay set | |
 | 3 | Games app in n72-ui | |
@@ -43,6 +43,9 @@ runs use the null video driver), ALSA, threads, command port, RGUI only.
   are patched to load them PC-relative: pcsx_rearmed's dfsound `load_varadr`
   (`patches/pcsx_rearmed/0001`) and picodrive's mixer `filter`
   (`patches/picodrive/0002`).
+- musl cannot load initial-exec TLS from a dlopen()ed library either.
+  mame2003-plus's ST-V video forced that model (`patches/mame2003_plus/0001`:
+  glibc only), so `put_core` also refuses any core with TLS_TPOFF.
 - picodrive builds its Cyclone 68000 generator with the host compiler
   (`CYCLONE_CC=gcc`). Pass CC through the environment only, or the sub-make
   gets the cross compiler.
