@@ -1,0 +1,55 @@
+From 85351d6df93d3b5d0507e99bd6fde1aa7b784758 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 03:10:21 +0530
+Subject: [PATCH 5/5] kms: RETROARCH_DRM_DRIVER picks the DRM device by driver
+ name
+
+Card numbers are not stable across kernels; with several KMS devices
+(the N72's display layers) name the driver instead: n72-clcd is layer 0.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gfx/drivers_context/drm_ctx.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
+index 20f1f04..8012938 100644
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -19,6 +19,7 @@
+  */
+ 
+ #include <stdint.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
+ #include <math.h>
+@@ -757,6 +758,25 @@ nextgpu:
+ 
+    fd = drm->fd;
+ 
++   /* RETROARCH_DRM_DRIVER=name: only a device of that DRM driver (by its
++    * name, as card numbers change between kernels; on the N72 "n72-clcd"
++    * is display layer 0, "n72-clcd-shell" the launcher's layer 1) */
++   {
++      const char *want = getenv("RETROARCH_DRM_DRIVER");
++
++      if (want && *want)
++      {
++         drmVersionPtr ver = drmGetVersion(fd);
++         bool match        = ver && ver->name && string_is_equal(ver->name, want);
++
++         if (ver)
++            drmFreeVersion(ver);
++         if (!match)
++            goto nextgpu;
++         RARCH_LOG("[KMS] %s: DRM driver \"%s\".\n", gpu, want);
++      }
++   }
++
+    if (!drm_get_resources(fd))
+       goto nextgpu;
+ 
+-- 
+2.54.0 (Apple Git-157)
+

@@ -69,12 +69,16 @@ The patches are made from the `n72` branch of the worktree
   finger, as Zephyr2 and n72-ui's "n72-ui touch" uinput device send) or
   single touch. Positions turn with the screen orientation, because the
   panel's axes don't turn with the picture. Touch screens are also opened
-  at start-up, not only on hotplug. Needs `libudev-zero` on the device.
+  at start-up, not only on hotplug. libudev-zero ships in the kit
+  (`/root/retro/lib`, LD_LIBRARY_PATH in the scripts), not as a system package.
+- 0005 `RETROARCH_DRM_DRIVER=n72-clcd` picks the KMS device by its DRM
+  driver's name (layer 0). Card numbers aren't stable across kernels, so
+  the scripts set it.
 
 Device tests (phase 1): `/root/retro/play.sh CORE ROM [SECS]` with
 `play.cfg` (gl1 + kms, vsync, ALSA, orientation 1). Things to check first:
 
-- RetroArch picks card0 (layer 0), not card1 (n72-ui's layer; patch 0003).
+- RetroArch opens n72-clcd (layer 0), not n72-clcd-shell (patch 0005).
 - The 480x320 frame buffer is accepted with ROTATE_90.
 - The picture shows on layer 0 under n72-ui's layer 1.
 - XRGB8888 cores (gambatte) draw opaque.

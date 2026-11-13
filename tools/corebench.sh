@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Phase 0: how long one emulated frame takes, per core and game, on the iPod.
 #   corebench.sh CORE ROM [FRAMES]      e.g. corebench.sh snes9x2005 /root/retro/roms/x.sfc
 # Runs RetroArch unthrottled (null video, no vsync, no audio sync) twice:
@@ -8,6 +9,10 @@
 # few thousand frames and compare like with like (same game, same count).
 set -e
 R=/root/retro
+# RetroArch's own libraries (libudev-zero) and display layer 0 by its
+# DRM driver's name (card numbers change between kernels)
+export LD_LIBRARY_PATH=/root/retro/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+export RETROARCH_DRM_DRIVER=n72-clcd
 core=$1 rom=$2 frames=${3:-3600}
 [ -f "$rom" ] || { echo "usage: $0 CORE ROM [FRAMES]"; exit 1; }
 mkdir -p $R/system $R/saves $R/states $R/logs

@@ -8,6 +8,10 @@
 # Settings: /root/retro/play.cfg, then this launch's /run/n72-retro.cfg
 # (--appendconfig, so it wins).
 R=/root/retro
+# RetroArch's own libraries (libudev-zero) and display layer 0 by its
+# DRM driver's name (card numbers change between kernels)
+export LD_LIBRARY_PATH=/root/retro/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+export RETROARCH_DRM_DRIVER=n72-clcd
 UI_CONF=/var/lib/n72/ui.conf
 rot=90 core=
 while [ $# -gt 1 ]; do

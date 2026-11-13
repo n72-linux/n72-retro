@@ -201,6 +201,14 @@ for s in $STEPS; do
 		K=/build/kit/root/retro; rm -rf /build/kit; mkdir -p $K
 		cp -a $OUT/out/bin $OUT/out/cores $K/
 		[ -d $OUT/out/overlays ] && cp -a $OUT/out/overlays $K/
+		# libudev-zero (RetroArch's udev input) beside it, not as a system
+		# package: the scripts set LD_LIBRARY_PATH=/root/retro/lib
+		apk add -q --root /sysroot --arch armhf --no-scripts \
+			--cache-dir $ROOT/alpine-work/apk-cache \
+			--keys-dir /usr/share/apk/keys/armhf libudev-zero >/dev/null
+		mkdir -p $K/lib
+		cp -a /sysroot/usr/lib/libudev.so.1* $K/lib/
+		ls $K/lib
 		cp $NR/tools/bench.cfg $NR/tools/corebench.sh $NR/tools/play.cfg $NR/tools/play.sh \
 			$NR/tools/n72-retro-launch $K/
 		tar -C /build/kit -czf $OUT/n72-retro-kit.tar.gz --numeric-owner .
