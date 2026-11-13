@@ -12,7 +12,7 @@ PNGs, overlay .cfg) but not its menus.
 |---|---|---|
 | 0 | Build RetroArch + cores, measure core speed on the device | builds done; device runs need test games |
 | 1 | gl1 video driver ported to GLES 1.1, KMS/GBM context, rotation | code done, builds; needs the device |
-| 2 | udev multitouch for overlays, Material You overlay set | |
+| 2 | udev multitouch for overlays, Material You overlay set | multitouch patch done (not device-tested) |
 | 3 | Games app in n72-ui | |
 | 4 | Home = pause panel (+ core-option / slot commands) | |
 | 5 | Polish | |
@@ -60,6 +60,16 @@ The patches are made from the `n72` branch of the worktree
   init.
 - 0003 KMS devices are tried in name order (card0 first). A device whose
   DRM master another program holds (n72-ui on card1) is passed over.
+- 0004 udev: every finger on a touch screen is a pointer (index 0, 1, ...,
+  plus `RETRO_DEVICE_ID_POINTER_COUNT`). That's what input overlays need to
+  hold the d-pad and press a button at the same time. Upstream gave a touch
+  screen one pointer; its experimental `UDEV_TOUCH_SUPPORT` isn't built, and
+  its pointer case breaks out before its switch anyway. The contacts come
+  from MT protocol B (slots), MT protocol A (one `SYN_MT_REPORT` per
+  finger, as Zephyr2 and n72-ui's "n72-ui touch" uinput device send) or
+  single touch. Positions turn with the screen orientation, because the
+  panel's axes don't turn with the picture. Touch screens are also opened
+  at start-up, not only on hotplug. Needs `libudev-zero` on the device.
 
 Device tests (phase 1): `/root/retro/play.sh CORE ROM [SECS]` with
 `play.cfg` (gl1 + kms, vsync, ALSA, orientation 1). Things to check first:
@@ -69,6 +79,10 @@ Device tests (phase 1): `/root/retro/play.sh CORE ROM [SECS]` with
 - The picture shows on layer 0 under n72-ui's layer 1.
 - XRGB8888 cores (gambatte) draw opaque.
 - `N72_GLES_LOG_UPLOADS=1` shows one sub-image upload per frame.
+- Touch: `[udev] Touch screen "n72-ui touch": multi-touch, protocol A`, and
+  the touch direction matches the picture's turn (the mapping follows DRM's
+  counter-clockwise 90; if it comes out mirrored, swap the 90 and 270
+  cases in `udev_abs_to_full`).
 
 ## Build notes
 

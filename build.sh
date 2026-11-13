@@ -39,7 +39,7 @@ pin() {
 mkdir -p $ROOT/alpine-work/apk-cache
 apk add -q --root /sysroot --arch armhf --no-scripts --cache-dir $ROOT/alpine-work/apk-cache \
 	--keys-dir /usr/share/apk/keys/armhf \
-	libstdc++-dev g++ alsa-lib-dev zlib-dev libdrm-dev
+	libstdc++-dev g++ alsa-lib-dev zlib-dev libdrm-dev libudev-zero-dev
 # C++ (the image only has the C wrapper): clang++ with the sysroot's libstdc++
 CXXW=/usr/local/bin/$HOST-g++
 if [ ! -x $CXXW ]; then
@@ -122,15 +122,16 @@ for s in $STEPS; do
 		for pc in egl glesv1_cm gbm; do
 			sed 's:@PREFIX@:/usr:' $G/pkgconfig/$pc.pc.in > /sysroot/usr/lib/pkgconfig/$pc.pc
 		done
-		# phase 1: the gl1 driver on GLES 1.1 (patch 0001) over the KMS/GBM
-		# context; ALSA, threads, the command port, RGUI for debugging. No
-		# input driver yet (udev multitouch is phase 2).
+		# the gl1 driver on GLES 1.1 (patch 0001) over the KMS/GBM context,
+		# turned by the display (0002, 0003); udev input with every finger
+		# as a pointer, for overlays (0004, libudev-zero); ALSA, threads,
+		# the command port, RGUI for debugging.
 		CFLAGS="$OPT" CXXFLAGS="$OPT" ./configure --prefix=/usr --sysconfdir=/etc \
 			--disable-x11 --disable-wayland --disable-vulkan --disable-opengl \
 			--disable-opengl_core --enable-egl --enable-kms --enable-opengles1 \
 			--disable-sdl --disable-sdl2 --disable-qt --disable-ffmpeg \
 			--disable-pulse --disable-jack --disable-oss --disable-pipewire \
-			--disable-al --disable-freetype --disable-udev --disable-libusb \
+			--disable-al --disable-freetype --enable-udev --disable-libusb \
 			--disable-materialui --disable-xmb --disable-ozone --enable-rgui \
 			--disable-cheevos --disable-discord --disable-translate \
 			--disable-accessibility --disable-v4l2 --disable-videocore \

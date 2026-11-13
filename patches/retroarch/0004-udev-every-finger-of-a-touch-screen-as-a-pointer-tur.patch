@@ -1,0 +1,389 @@
+From c86fbe00669bcddbc29737a349f551823451ca6c Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 03:04:54 +0530
+Subject: [PATCH 4/4] udev: every finger of a touch screen as a pointer, turned
+ with the display
+
+Input overlays ask for pointer 0, 1, ... while one is pressed, but the
+udev driver gave a touch screen one pointer (its ABS_X/Y), so a d-pad
+held down took the screen and no button could be pressed with it. The
+experimental UDEV_TOUCH_SUPPORT is not built (and its pointer case
+breaks out before its switch).
+
+Touch screens (absolute devices with BTN_TOUCH) now keep their contacts:
+MT protocol B (slots), MT protocol A (a SYN_MT_REPORT per finger, as the
+iPod touch's Zephyr2 driver and n72-ui's forwarding device send) or
+single touch. Pointer queries return the idx-th finger down and
+RETRO_DEVICE_ID_POINTER_COUNT the number of them. Positions turn with
+the screen orientation (the display turns the picture, the panel's axes
+stay). Touch screens are also opened at start-up, not only on hotplug.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ input/drivers/udev_input.c | 282 ++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 275 insertions(+), 7 deletions(-)
+
+diff --git a/input/drivers/udev_input.c b/input/drivers/udev_input.c
+index e12b536..aa9d7f0 100644
+--- a/input/drivers/udev_input.c
++++ b/input/drivers/udev_input.c
+@@ -76,6 +76,7 @@
+ #include "../../configuration.h"
+ #include "../../retroarch.h"
+ #include "../../verbosity.h"
++#include "../../gfx/video_display_server.h"
+ 
+ #if defined(HAVE_XKBCOMMON) && defined(HAVE_KMS)
+ #define UDEV_XKB_HANDLING
+@@ -199,6 +200,9 @@ struct udev_input;
+ 
+ struct udev_input_device;
+ 
++/* fingers tracked per touch screen (as OVERLAY_MAX_TOUCH) */
++#define UDEV_MT_CONTACTS 16
++
+ enum udev_input_dev_type
+ {
+    UDEV_INPUT_KEYBOARD = 0,
+@@ -229,6 +233,26 @@ typedef struct
+    bool l, r, m, b4, b5;
+    bool wu, wd, whu, whd;
+    bool pp;
++
++   /* A touch screen's fingers, for multi-touch pointer queries (input
++    * overlays ask for index 0, 1, ... while one is pressed). Contacts come
++    * from MT protocol B (slots), MT protocol A (one SYN_MT_REPORT per
++    * finger, the frame ended by SYN_REPORT) or, without MT axes, from the
++    * single-touch ABS_X/Y + BTN_TOUCH; mt_x/mt_y in device units. */
++   bool mt;                     /* has ABS_MT_POSITION_X/Y */
++   bool mt_slots;               /* ... and ABS_MT_SLOT (protocol B) */
++   int32_t mt_x_min, mt_y_min, mt_x_max, mt_y_max;
++   unsigned mt_count;
++   int32_t mt_x[UDEV_MT_CONTACTS], mt_y[UDEV_MT_CONTACTS];
++   /* protocol A: the frame being read */
++   unsigned mta_count;
++   int32_t mta_x[UDEV_MT_CONTACTS], mta_y[UDEV_MT_CONTACTS];
++   int32_t mta_cur_x, mta_cur_y;
++   bool mta_cur_x_set, mta_cur_y_set;
++   /* protocol B: the slots */
++   int32_t mtb_slot;
++   int32_t mtb_id[UDEV_MT_CONTACTS];
++   int32_t mtb_x[UDEV_MT_CONTACTS], mtb_y[UDEV_MT_CONTACTS];
+ } udev_input_mouse_t;
+ 
+ #ifdef UDEV_TOUCH_SUPPORT
+@@ -781,6 +805,75 @@ static int16_t udev_mouse_get_y(const udev_input_mouse_t *mouse)
+    return y + (y < 0 ? -0.5 : 0.5);
+ }
+ 
++/* A point of an absolute device (device units) on the full screen, in
++ * pixels. When the display turns the picture (screen orientation through
++ * the KMS plane's rotation), the touch panel does not turn with it: the
++ * point turns the other way. DRM's 90 degrees turns the picture
++ * counter-clockwise onto the panel, so the picture's right edge lies along
++ * the panel's top. */
++static void udev_abs_to_full(const struct video_viewport *vp,
++      int32_t x, int32_t y, int32_t x_min, int32_t x_max,
++      int32_t y_min, int32_t y_max, int16_t *full_x, int16_t *full_y)
++{
++   int64_t nx = 0, ny = 0, u, v;   /* 0 .. 0xffff across the panel */
++
++   if (x_max > x_min)
++      nx = ((int64_t)(x - x_min) << 16) / (x_max - x_min + 1);
++   if (y_max > y_min)
++      ny = ((int64_t)(y - y_min) << 16) / (y_max - y_min + 1);
++   nx = nx < 0 ? 0 : nx > 0xffff ? 0xffff : nx;
++   ny = ny < 0 ? 0 : ny > 0xffff ? 0xffff : ny;
++
++   switch (video_display_server_get_screen_orientation())
++   {
++      case ORIENTATION_VERTICAL:          /* 90 */
++         u = 0xffff - ny;
++         v = nx;
++         break;
++      case ORIENTATION_FLIPPED:           /* 180 */
++         u = 0xffff - nx;
++         v = 0xffff - ny;
++         break;
++      case ORIENTATION_FLIPPED_ROTATED:   /* 270 */
++         u = ny;
++         v = 0xffff - nx;
++         break;
++      default:
++         u = nx;
++         v = ny;
++         break;
++   }
++   *full_x = (int16_t)((u * vp->full_width)  >> 16);
++   *full_y = (int16_t)((v * vp->full_height) >> 16);
++}
++
++/* Contact idx of a touch screen as a pointer position (see
++ * udev_mouse_get_pointer). */
++static bool udev_mt_get_pointer(const udev_input_mouse_t *mouse,
++      unsigned idx, bool screen, int16_t *ret_x, int16_t *ret_y)
++{
++   struct video_viewport vp = {0};
++   int16_t full_x, full_y;
++   int16_t res_x = 0, res_y = 0, res_screen_x = 0, res_screen_y = 0;
++
++   if (idx >= mouse->mt_count || !video_driver_get_viewport_info(&vp))
++      return false;
++   if (mouse->mt)
++      udev_abs_to_full(&vp, mouse->mt_x[idx], mouse->mt_y[idx],
++            mouse->mt_x_min, mouse->mt_x_max,
++            mouse->mt_y_min, mouse->mt_y_max, &full_x, &full_y);
++   else
++      udev_abs_to_full(&vp, mouse->mt_x[idx], mouse->mt_y[idx],
++            mouse->x_min, mouse->x_max,
++            mouse->y_min, mouse->y_max, &full_x, &full_y);
++   if (!video_driver_translate_coord_viewport_confined_wrap(&vp,
++            full_x, full_y, &res_x, &res_y, &res_screen_x, &res_screen_y))
++      return false;
++   *ret_x = screen ? res_screen_x : res_x;
++   *ret_y = screen ? res_screen_y : res_y;
++   return true;
++}
++
+ static bool udev_mouse_get_pointer(const udev_input_mouse_t *mouse,
+             bool screen, bool confined, int16_t *ret_x, int16_t *ret_y)
+ {
+@@ -799,9 +892,10 @@ static bool udev_mouse_get_pointer(const udev_input_mouse_t *mouse,
+    if (mouse->abs)
+    {
+       /* mouse coordinates are relative to the full screen; convert them
+-       * to be relative to the viewport */
+-      scaled_x = vp.full_width  * (mouse->x_abs - mouse->x_min) / (mouse->x_max - mouse->x_min + 1);
+-      scaled_y = vp.full_height * (mouse->y_abs - mouse->y_min) / (mouse->y_max - mouse->y_min + 1);
++       * to be relative to the viewport (turned as the display turns) */
++      udev_abs_to_full(&vp, mouse->x_abs, mouse->y_abs,
++            mouse->x_min, mouse->x_max, mouse->y_min, mouse->y_max,
++            &scaled_x, &scaled_y);
+    }
+    else /* mouse coords are viewport relative */
+    {
+@@ -837,11 +931,136 @@ static bool udev_mouse_get_pointer(const udev_input_mouse_t *mouse,
+    return true;
+ }
+ 
++/* The finished frame's contacts become the current ones. */
++static void udev_mt_publish(udev_input_mouse_t *mouse)
++{
++   unsigned i;
++
++   if (mouse->mt_slots)
++   {
++      mouse->mt_count = 0;
++      for (i = 0; i < UDEV_MT_CONTACTS; i++)
++         if (mouse->mtb_id[i] >= 0)
++         {
++            mouse->mt_x[mouse->mt_count] = mouse->mtb_x[i];
++            mouse->mt_y[mouse->mt_count] = mouse->mtb_y[i];
++            mouse->mt_count++;
++         }
++   }
++   else if (mouse->mt)
++   {
++      /* (a frame without SYN_MT_REPORT, e.g. only BTN_TOUCH 0, is no
++       * finger: protocol A reports every finger down in every frame) */
++      memcpy(mouse->mt_x, mouse->mta_x, sizeof(int32_t) * mouse->mta_count);
++      memcpy(mouse->mt_y, mouse->mta_y, sizeof(int32_t) * mouse->mta_count);
++      mouse->mt_count  = mouse->mta_count;
++      mouse->mta_count = 0;
++   }
++   else
++   {
++      /* single touch */
++      mouse->mt_count  = mouse->pp ? 1 : 0;
++      mouse->mt_x[0]   = mouse->x_abs;
++      mouse->mt_y[0]   = mouse->y_abs;
++   }
++}
++
++static void udev_mt_reset(udev_input_mouse_t *mouse)
++{
++   unsigned i;
++
++   mouse->mt_count      = 0;
++   mouse->mta_count     = 0;
++   mouse->mta_cur_x_set = false;
++   mouse->mta_cur_y_set = false;
++   mouse->mtb_slot      = 0;
++   for (i = 0; i < UDEV_MT_CONTACTS; i++)
++      mouse->mtb_id[i]  = -1;
++}
++
++/* A touch screen's MT and sync events (see udev_input_mouse_t). */
++static void udev_handle_mt(udev_input_device_t *dev,
++      const struct input_event *event)
++{
++   udev_input_mouse_t *mouse = &dev->mouse;
++   int32_t slot              = mouse->mtb_slot;
++   bool slot_ok              = slot >= 0 && slot < UDEV_MT_CONTACTS;
++
++   if (event->type == EV_SYN)
++   {
++      switch (event->code)
++      {
++         case SYN_MT_REPORT:
++            /* protocol A: one finger done */
++            if (     !mouse->mt_slots
++                  && mouse->mta_cur_x_set && mouse->mta_cur_y_set
++                  && mouse->mta_count < UDEV_MT_CONTACTS)
++            {
++               mouse->mta_x[mouse->mta_count] = mouse->mta_cur_x;
++               mouse->mta_y[mouse->mta_count] = mouse->mta_cur_y;
++               mouse->mta_count++;
++            }
++            mouse->mta_cur_x_set = false;
++            mouse->mta_cur_y_set = false;
++            break;
++         case SYN_REPORT:
++            udev_mt_publish(mouse);
++            break;
++         case SYN_DROPPED:
++            /* events were lost: no finger until the next full frame
++             * (protocol B slots refill as their fingers move) */
++            udev_mt_reset(mouse);
++            break;
++      }
++      return;
++   }
++
++   if (event->type != EV_ABS)
++      return;
++   switch (event->code)
++   {
++      case ABS_MT_SLOT:
++         mouse->mtb_slot = event->value;
++         break;
++      case ABS_MT_TRACKING_ID:
++         if (mouse->mt_slots && slot_ok)
++            mouse->mtb_id[slot] = event->value;
++         break;
++      case ABS_MT_POSITION_X:
++         if (mouse->mt_slots)
++         {
++            if (slot_ok)
++               mouse->mtb_x[slot] = event->value;
++         }
++         else
++         {
++            mouse->mta_cur_x     = event->value;
++            mouse->mta_cur_x_set = true;
++         }
++         break;
++      case ABS_MT_POSITION_Y:
++         if (mouse->mt_slots)
++         {
++            if (slot_ok)
++               mouse->mtb_y[slot] = event->value;
++         }
++         else
++         {
++            mouse->mta_cur_y     = event->value;
++            mouse->mta_cur_y_set = true;
++         }
++         break;
++   }
++}
++
+ static void udev_handle_mouse(void *data,
+       const struct input_event *event, udev_input_device_t *dev)
+ {
+    udev_input_mouse_t *mouse = &dev->mouse;
+ 
++   if (mouse->abs == 1)
++      udev_handle_mt(dev, event);
++
+    switch (event->type)
+    {
+       case EV_KEY:
+@@ -3255,6 +3474,26 @@ static int udev_input_add_device(udev_input_t *udev,
+ 
+       if (touch)
+       {
++         struct input_absinfo mtx, mty;
++
++         udev_mt_reset(&device->mouse);
++         if (     test_bit(abscaps, ABS_MT_POSITION_X)
++               && test_bit(abscaps, ABS_MT_POSITION_Y)
++               && ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &mtx) != -1
++               && ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &mty) != -1
++               && mtx.maximum > mtx.minimum && mty.maximum > mty.minimum)
++         {
++            device->mouse.mt       = true;
++            device->mouse.mt_slots = test_bit(abscaps, ABS_MT_SLOT) ? true : false;
++            device->mouse.mt_x_min = mtx.minimum;
++            device->mouse.mt_x_max = mtx.maximum;
++            device->mouse.mt_y_min = mty.minimum;
++            device->mouse.mt_y_max = mty.maximum;
++         }
++         RARCH_LOG("[udev] Touch screen \"%s\": %s.\n", device->ident,
++               device->mouse.mt_slots ? "multi-touch, slots"
++               : device->mouse.mt     ? "multi-touch, protocol A"
++               : "single touch");
+ #ifdef UDEV_TOUCH_SUPPORT
+           udev_init_touch_dev(device);
+           udev_sync_touch(device);
+@@ -3691,6 +3930,31 @@ static int16_t udev_pointer_state(udev_input_t *udev,
+    int16_t res_x;
+    int16_t res_y;
+ 
++   /* a touch screen: index idx is its idx-th finger down */
++   if (mouse && mouse->abs == 1)
++   {
++      switch (id)
++      {
++         case RETRO_DEVICE_ID_POINTER_COUNT:
++            return (int16_t)mouse->mt_count;
++         case RETRO_DEVICE_ID_POINTER_PRESSED:
++            return idx < mouse->mt_count;
++         case RETRO_DEVICE_ID_POINTER_X:
++         case RETRO_DEVICE_ID_POINTER_Y:
++            if (!udev_mt_get_pointer(mouse, idx, screen, &res_x, &res_y))
++               return 0;
++            return id == RETRO_DEVICE_ID_POINTER_X ? res_x : res_y;
++         case RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN:
++            if (!udev_mt_get_pointer(mouse, idx, screen, &res_x, &res_y))
++               return 1;
++            return input_driver_pointer_is_offscreen(res_x, res_y);
++         default:
++            return 0;
++      }
++   }
++   if (idx >= 3)
++      return 0;
++
+    if (mouse && udev_mouse_get_pointer(mouse, screen, true, &res_x, &res_y))
+    {
+       switch (id)
+@@ -3839,10 +4103,10 @@ static int16_t udev_input_state(
+              return udev_input_touch_state(udev, pointer_dev, binds,
+                      keyboard_mapping_blocked, port, device, idx, id);
+ #endif
+-         if (idx < 3)
+-            return udev_pointer_state(udev, port, idx, id,
+-                  device == RARCH_DEVICE_POINTER_SCREEN);
+-         break;
++         /* (up to 3 touches simulated by a mouse's buttons, any
++          * number of fingers on a touch screen) */
++         return udev_pointer_state(udev, port, idx, id,
++               device == RARCH_DEVICE_POINTER_SCREEN);
+ 
+       case RETRO_DEVICE_LIGHTGUN:
+ #ifdef UDEV_TOUCH_SUPPORT
+@@ -4125,6 +4389,10 @@ static void *udev_input_init(const char *joypad_driver)
+ #ifdef UDEV_TOUCH_SUPPORT
+    if (!open_devices(udev, UDEV_INPUT_TOUCHSCREEN, udev_handle_touch))
+       goto error;
++#else
++   /* touch screens as absolute pointers (as on hotplug, below) */
++   if (!open_devices(udev, UDEV_INPUT_TOUCHSCREEN, udev_handle_mouse))
++      goto error;
+ #endif
+ 
+    /* If using KMS and we forgot this,
+-- 
+2.54.0 (Apple Git-157)
+
