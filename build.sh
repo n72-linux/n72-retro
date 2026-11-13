@@ -109,12 +109,25 @@ for s in $STEPS; do
 	case $s in
 	retroarch)
 		prepare retroarch
-		# phase 0: no video or input drivers yet (core speed runs use the
-		# null video driver); ALSA audio, the command port, RGUI as a
-		# debugging menu. GLES 1.1 video (gl1 port) comes in phase 1.
+		# n72-gles (OpenGL ES 1.1, EGL, GBM on the MBX): its headers and a
+		# snapshot of its shared library, read-only from ../n72-gles (that
+		# checkout belongs to the GLES work; the device has the real one)
+		G=$ROOT/n72-gles
+		cp -R $G/include/EGL $G/include/GLES $G/include/KHR $G/include/gbm.h \
+			$G/include/n72egl.h /sysroot/usr/include/
+		cp $G/build/libn72gles.so.1 /sysroot/usr/lib/
+		for l in libEGL libGLESv1_CM libgbm; do
+			ln -sf libn72gles.so.1 /sysroot/usr/lib/$l.so
+		done
+		for pc in egl glesv1_cm gbm; do
+			sed 's:@PREFIX@:/usr:' $G/pkgconfig/$pc.pc.in > /sysroot/usr/lib/pkgconfig/$pc.pc
+		done
+		# phase 1: the gl1 driver on GLES 1.1 (patch 0001) over the KMS/GBM
+		# context; ALSA, threads, the command port, RGUI for debugging. No
+		# input driver yet (udev multitouch is phase 2).
 		CFLAGS="$OPT" CXXFLAGS="$OPT" ./configure --prefix=/usr --sysconfdir=/etc \
 			--disable-x11 --disable-wayland --disable-vulkan --disable-opengl \
-			--disable-opengl1 --disable-opengl_core --disable-egl --disable-kms \
+			--disable-opengl_core --enable-egl --enable-kms --enable-opengles1 \
 			--disable-sdl --disable-sdl2 --disable-qt --disable-ffmpeg \
 			--disable-pulse --disable-jack --disable-oss --disable-pipewire \
 			--disable-al --disable-freetype --disable-udev --disable-libusb \
@@ -122,11 +135,13 @@ for s in $STEPS; do
 			--disable-cheevos --disable-discord --disable-translate \
 			--disable-accessibility --disable-v4l2 --disable-videocore \
 			--disable-online_updater --disable-ssl --disable-builtinmbedtls \
-			--disable-qt --disable-cdrom --disable-shaderpipeline \
+			--disable-cdrom --disable-shaderpipeline \
 			--disable-glsl --disable-cg --disable-slang --disable-spirv_cross \
 			--disable-glslang \
 			--enable-alsa --enable-threads --enable-command --enable-networking \
 			--enable-zlib --enable-floathard
+		grep -q '^HAVE_OPENGLES1 = 1' config.mk || { echo "no OpenGL ES 1.1"; exit 1; }
+		grep -q '^HAVE_KMS = 1' config.mk || { echo "no KMS context"; exit 1; }
 		make -j$J
 		mkdir -p $OUT/out/bin $OUT/debug
 		cp retroarch $OUT/debug/
@@ -177,9 +192,9 @@ for s in $STEPS; do
 		# the phase 0 kit for the device: /root/retro/{bin,cores} + bench tools
 		K=/build/kit/root/retro; rm -rf /build/kit; mkdir -p $K
 		cp -a $OUT/out/bin $OUT/out/cores $K/
-		cp $NR/tools/bench.cfg $NR/tools/corebench.sh $K/
-		tar -C /build/kit -czf $OUT/n72-retro-phase0.tar.gz --numeric-owner .
-		ls -l $OUT/n72-retro-phase0.tar.gz ;;
+		cp $NR/tools/bench.cfg $NR/tools/corebench.sh $NR/tools/play.cfg $NR/tools/play.sh $K/
+		tar -C /build/kit -czf $OUT/n72-retro-kit.tar.gz --numeric-owner .
+		ls -l $OUT/n72-retro-kit.tar.gz ;;
 	*) echo "unknown step $s"; exit 1 ;;
 	esac
 done

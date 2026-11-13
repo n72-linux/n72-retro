@@ -1,0 +1,254 @@
+From e6b788d27ec46af8200976276d956a9a098eebd9 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 02:57:53 +0530
+Subject: [PATCH 2/2] kms: screen orientation by the display (primary plane
+ rotation)
+
+The drm context applies screen_orientation when it sets the video mode:
+the primary plane's rotation property turns the picture (90 and 270
+take frame buffers of the mode's size turned), nothing is turned on the
+GPU. Restoring the CRTC straightens the plane first. The KMS display
+server reports the orientation; a new one applies at the next video
+init.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gfx/common/drm_common.c            | 100 +++++++++++++++++++++++++++++
+ gfx/common/drm_common.h            |  14 ++++
+ gfx/display_servers/dispserv_kms.c |  22 ++++---
+ gfx/drivers_context/drm_ctx.c      |  17 +++++
+ 4 files changed, 143 insertions(+), 10 deletions(-)
+
+diff --git a/gfx/common/drm_common.c b/gfx/common/drm_common.c
+index 10fb388..210527f 100644
+--- a/gfx/common/drm_common.c
++++ b/gfx/common/drm_common.c
+@@ -13,6 +13,7 @@
+  *  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <string.h>
+ #include <compat/strl.h>
+ 
+ #include <retro_miscellaneous.h>
+@@ -41,6 +42,15 @@ void drm_restore_crtc(void)
+    if (!g_orig_crtc)
+       return;
+ 
++   /* A turned plane takes only turned frame buffers: switch it off,
++    * straighten it, then give back the original buffer. */
++   if (g_drm_rotation != ORIENTATION_NORMAL)
++   {
++      drmModeSetCrtc(g_drm_fd, g_orig_crtc->crtc_id, 0, 0, 0, NULL, 0, NULL);
++      drm_set_plane_rotation(g_drm_fd, g_orig_crtc->crtc_id,
++            ORIENTATION_NORMAL);
++   }
++
+    drmModeSetCrtc(g_drm_fd, g_orig_crtc->crtc_id,
+          g_orig_crtc->buffer_id,
+          g_orig_crtc->x,
+@@ -212,3 +222,93 @@ void drm_free(void)
+    g_drm_connector    = NULL;
+    g_drm_resources    = NULL;
+ }
++
++enum rotation g_drm_rotation_requested = ORIENTATION_NORMAL;
++enum rotation g_drm_rotation           = ORIENTATION_NORMAL;
++
++enum rotation drm_set_plane_rotation(int fd, uint32_t crtc_id,
++      enum rotation rotation)
++{
++   static const uint64_t bits[] = {
++      DRM_MODE_ROTATE_0, DRM_MODE_ROTATE_90,
++      DRM_MODE_ROTATE_180, DRM_MODE_ROTATE_270
++   };
++   enum rotation applied    = ORIENTATION_NORMAL;
++   drmModePlaneRes *planes  = NULL;
++   drmModeRes *res          = NULL;
++   int crtc_index           = -1;
++   unsigned i;
++
++   if (rotation >= ORIENTATION_END)
++      rotation = ORIENTATION_NORMAL;
++   g_drm_rotation_requested = rotation;
++   /* (the primary plane is only listed with universal planes) */
++   if (drmSetClientCap(fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1))
++      goto done;
++   if (!(res = drmModeGetResources(fd)))
++      goto done;
++   for (i = 0; i < (unsigned)res->count_crtcs; i++)
++      if (res->crtcs[i] == crtc_id)
++         crtc_index = (int)i;
++   if (crtc_index < 0 || !(planes = drmModeGetPlaneResources(fd)))
++      goto done;
++
++   for (i = 0; i < planes->count_planes; i++)
++   {
++      drmModePlane *plane           = drmModeGetPlane(fd, planes->planes[i]);
++      drmModeObjectProperties *props;
++      uint32_t rot_prop             = 0;
++      bool primary                  = false;
++      unsigned k;
++
++      if (!plane)
++         continue;
++      if (!(plane->possible_crtcs & (1u << crtc_index)))
++      {
++         drmModeFreePlane(plane);
++         continue;
++      }
++      props = drmModeObjectGetProperties(fd, plane->plane_id,
++            DRM_MODE_OBJECT_PLANE);
++      for (k = 0; props && k < props->count_props; k++)
++      {
++         drmModePropertyRes *p = drmModeGetProperty(fd, props->props[k]);
++
++         if (!p)
++            continue;
++         if (!strcmp(p->name, "type"))
++            primary  = props->prop_values[k] == DRM_PLANE_TYPE_PRIMARY;
++         else if (!strcmp(p->name, "rotation"))
++            rot_prop = p->prop_id;
++         drmModeFreeProperty(p);
++      }
++      if (props)
++         drmModeFreeObjectProperties(props);
++
++      if (primary)
++      {
++         if (!rot_prop)
++         {
++            if (rotation != ORIENTATION_NORMAL)
++               RARCH_WARN("[KMS] The display cannot turn the picture.\n");
++         }
++         else if (!drmModeObjectSetProperty(fd, plane->plane_id,
++                  DRM_MODE_OBJECT_PLANE, rot_prop, bits[rotation]))
++            applied = rotation;
++         else if (rotation != ORIENTATION_NORMAL)
++            RARCH_WARN("[KMS] The display refused to turn the picture"
++                  " (orientation %d).\n", (int)rotation);
++         drmModeFreePlane(plane);
++         break;
++      }
++      drmModeFreePlane(plane);
++   }
++
++done:
++   if (planes)
++      drmModeFreePlaneResources(planes);
++   if (res)
++      drmModeFreeResources(res);
++   g_drm_rotation = applied;
++   return applied;
++}
+diff --git a/gfx/common/drm_common.h b/gfx/common/drm_common.h
+index a3a6e5e..7c2327b 100644
+--- a/gfx/common/drm_common.h
++++ b/gfx/common/drm_common.h
+@@ -28,6 +28,7 @@
+ #include <retro_inline.h>
+ 
+ #include "../../retroarch.h"
++#include "../video_defines.h"
+ 
+ RETRO_BEGIN_DECLS
+ 
+@@ -56,6 +57,19 @@ void drm_setup(int fd);
+ 
+ void drm_free(void);
+ 
++/* The CRTC's primary plane turned by the display (the plane's "rotation"
++ * property) for RetroArch's screen orientation: ORIENTATION_VERTICAL is
++ * DRM's 90 degrees, ORIENTATION_FLIPPED 180, ORIENTATION_FLIPPED_ROTATED 270.
++ * Returns the orientation now applied (ORIENTATION_NORMAL when the plane
++ * cannot turn that way); for 90 and 270 the frame buffers are the mode's
++ * size with width and height swapped. */
++enum rotation drm_set_plane_rotation(int fd, uint32_t crtc_id,
++      enum rotation rotation);
++
++/* What drm_set_plane_rotation() was last asked for, and applied. */
++extern enum rotation g_drm_rotation_requested;
++extern enum rotation g_drm_rotation;
++
+ bool drm_get_connector(int fd, unsigned monitor_index);
+ 
+ float drm_get_refresh_rate(void *data);
+diff --git a/gfx/display_servers/dispserv_kms.c b/gfx/display_servers/dispserv_kms.c
+index d2781ca..1bba19e 100644
+--- a/gfx/display_servers/dispserv_kms.c
++++ b/gfx/display_servers/dispserv_kms.c
+@@ -177,22 +177,24 @@ static void *kms_display_server_get_resolution_list(
+    return conf;
+ }
+ 
+-/* TODO/FIXME: screen orientation has support in DRM via planes,
+- * although not really exposed via xf86drm */
+-#if 0
++/* Screen orientation by the display (the primary plane's rotation, see
++ * drm_set_plane_rotation): the KMS context applies settings'
++ * screen_orientation when it sets the video mode, because a turn changes
++ * the frame buffers' shape. A new one therefore takes effect at the next
++ * video (re)init; no reinit from here, since the video driver also calls
++ * this while it tears the display server down. */
+ static void kms_display_server_set_screen_orientation(void *data,
+       enum rotation rotation)
+ {
++   if (rotation != g_drm_rotation_requested)
++      RARCH_LOG("[KMS] Screen orientation %d from the next video"
++            " restart.\n", (int)rotation);
+ }
+ 
+ static enum rotation kms_display_server_get_screen_orientation(void *data)
+ {
+-   int i, j;
+-   enum rotation     rotation     = ORIENTATION_NORMAL;
+-   dispserv_kms_t *dispserv       = (dispserv_kms_t*)data;
+-   return rotation;
++   return g_drm_rotation;
+ }
+-#endif
+ 
+ static void* kms_display_server_init(void)
+ {
+@@ -232,8 +234,8 @@ const video_display_server_t dispserv_kms = {
+    kms_display_server_set_resolution,
+    kms_display_server_get_resolution_list,
+    NULL, /* get output options */
+-   NULL, /* kms_display_server_set_screen_orientation */
+-   NULL, /* kms_display_server_get_screen_orientation */
++   kms_display_server_set_screen_orientation,
++   kms_display_server_get_screen_orientation,
+    kms_display_server_get_flags,
+    "kms"
+ };
+diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
+index ff49086..5e0c092 100644
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -915,6 +915,23 @@ static bool gfx_ctx_drm_set_video_mode(void *data,
+    drm->fb_width                   = g_drm_mode->hdisplay;
+    drm->fb_height                  = g_drm_mode->vdisplay;
+ 
++   /* The screen orientation, turned by the display itself (the primary
++    * plane's rotation): nothing is turned on the GPU. A picture turned by
++    * 90 or 270 degrees is the mode's size with width and height swapped. */
++   switch (drm_set_plane_rotation(g_drm_fd, g_crtc_id,
++            (enum rotation)settings->uints.screen_orientation))
++   {
++      case ORIENTATION_VERTICAL:
++      case ORIENTATION_FLIPPED_ROTATED:
++         drm->fb_width             = g_drm_mode->vdisplay;
++         drm->fb_height            = g_drm_mode->hdisplay;
++         RARCH_LOG("[KMS] The display turns the %ux%u picture.\n",
++               drm->fb_width, drm->fb_height);
++         break;
++      default:
++         break;
++   }
++
+    /* Create GBM surface. */
+    drm->gbm_surface                = gbm_surface_create(
+          drm->gbm_dev,
+-- 
+2.54.0 (Apple Git-157)
+

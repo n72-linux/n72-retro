@@ -11,7 +11,7 @@ PNGs, overlay .cfg) but not its menus.
 | Phase | What | State |
 |---|---|---|
 | 0 | Build RetroArch + cores, measure core speed on the device | builds done; device runs need test games |
-| 1 | gl1 video driver ported to GLES 1.1, KMS/GBM context, rotation | |
+| 1 | gl1 video driver ported to GLES 1.1, KMS/GBM context, rotation | code done, builds; needs the device |
 | 2 | udev multitouch for overlays, Material You overlay set | |
 | 3 | Games app in n72-ui | |
 | 4 | Home = pause panel (+ core-option / slot commands) | |
@@ -27,11 +27,46 @@ Steps: `retroarch`, `fceumm`, `gambatte`, `snes9x2005`, `picodrive`, `gpsp`,
 `alpine-work/src/retro`. Builds run in the tmpfs, because the Mac's disk is
 nearly full. Results go to `n72-retro-build/out` (stripped) and
 `n72-retro-build/debug` (unstripped). `kit` packs
-`n72-retro-build/n72-retro-phase0.tar.gz`, which unpacks into
+`n72-retro-build/n72-retro-kit.tar.gz`, which unpacks into
 `/root/retro` on the device.
 
-RetroArch 1.22.2 phase 0 configuration: no video or input drivers (speed
-runs use the null video driver), ALSA, threads, command port, RGUI only.
+RetroArch 1.22.2 configuration: the gl1 video driver on OpenGL ES 1.1 over
+the KMS/GBM context (n72-gles), ALSA, threads, the command port, and RGUI
+for debugging. No input driver yet (phase 2). The build links against a
+read-only snapshot of `../n72-gles` (headers and `build/libn72gles.so.1`);
+the device uses its installed n72-gles.
+
+## RetroArch patches (`patches/retroarch`)
+
+The patches are made from the `n72` branch of the worktree
+`alpine-work/src/retro/RetroArch-n72`: `git format-patch v1.22.2..n72`.
+
+- 0001 `--enable-opengles1`: gl1 on `GLES/gl.h`, built without
+  gl_common or glsym (as vitaGL is), plus an ES 1.1 context from the drm
+  context (`EGL_OPENGL_ES_BIT`, client version 1). Formats are the way ES
+  wants them: the internal format equals the format, BGRA comes through
+  EXT_texture_format_BGRA8888, and there are no row lengths and no
+  glReadBuffer. The frame path is our own. RGB565 stays 16 bits and
+  XRGB8888 goes up as BGRA, with no CPU conversion. The power-of-two
+  texture is made once per size and cleared, and each frame replaces only
+  its own rectangle (n72-gles keeps such a texture in its twiddled layout).
+  Rows are packed only when the core's pitch fits no unpack alignment. The
+  opaque frame is drawn without blending; the X byte is undefined.
+- 0002 Screen orientation by the display: `screen_orientation` 1 (90) or 3
+  (270) sets the primary plane's DRM `rotation` (n72-clcd turns RGB
+  layers in hardware), and the frame buffers become landscape. Nothing is
+  turned on the GPU. Restoring the CRTC switches the plane off and
+  straightens it first. A new orientation takes effect at the next video
+  init.
+
+Device tests (phase 1): `/root/retro/play.sh CORE ROM [SECS]` with
+`play.cfg` (gl1 + kms, vsync, ALSA, orientation 1). Things to check first:
+
+- RetroArch picks card0 (layer 0), not card1 (n72-ui's layer).
+- The 480x320 frame buffer is accepted with ROTATE_90.
+- The picture shows on layer 0 under n72-ui's layer 1.
+- XRGB8888 cores (gambatte) draw opaque.
+- `N72_GLES_LOG_UPLOADS=1` shows one sub-image upload per frame.
 
 ## Build notes
 
