@@ -1,0 +1,64 @@
+#!/bin/sh
+# Start a game in RetroArch on the iPod: the core picked from the file
+# type, the picture landscape (turned by the display), the Material You
+# gamepad in n72-ui's accent and dark/light.
+#   n72-retro-launch [--rot 90|270] [--core NAME] ROM
+# --rot is n72-ui's turn (LVGL's 90/270, the same as DRM's on both display
+# layers): 90 -> screen_orientation 1, 270 -> 3. Default 90.
+# Settings: /root/retro/play.cfg, then this launch's /run/n72-retro.cfg
+# (--appendconfig, so it wins).
+R=/root/retro
+UI_CONF=/var/lib/n72/ui.conf
+rot=90 core=
+while [ $# -gt 1 ]; do
+	case $1 in
+	--rot)  rot=$2; shift 2 ;;
+	--core) core=$2; shift 2 ;;
+	*) break ;;
+	esac
+done
+rom=$1
+[ -f "$rom" ] || { echo "usage: $0 [--rot 90|270] [--core NAME] ROM" >&2; exit 2; }
+
+if [ -z "$core" ]; then
+	ext=$(echo "${rom##*.}" | tr 'A-Z' 'a-z')
+	case $ext in
+	nes|fds|unf|unif)        core=fceumm ;;
+	gb|gbc|dmg)              core=gambatte ;;
+	sfc|smc|fig|swc)         core=snes9x2005 ;;
+	md|gen|smd|sms|gg|32x|sg) core=picodrive ;;
+	gba)                     core=gpsp ;;
+	cue|chd|pbp|m3u|ccd|iso) core=pcsx_rearmed ;;
+	zip)                     core=mame2003_plus ;;
+	*) echo "n72-retro-launch: no core for .$ext" >&2; exit 2 ;;
+	esac
+fi
+[ -f "$R/cores/${core}_libretro.so" ] || { echo "n72-retro-launch: no core $core" >&2; exit 2; }
+
+case $rot in
+270) orient=3 ;;
+*)   orient=1 ;;
+esac
+
+# n72-ui's theme: accent index and dark (ui_m3.c accents[])
+accent=0 dark=1
+if [ -f $UI_CONF ]; then
+	a=$(sed -n 's/^accent=\([0-9]*\)$/\1/p' $UI_CONF)
+	d=$(sed -n 's/^dark=\([0-9]*\)$/\1/p' $UI_CONF)
+	[ -n "$a" ] && accent=$a
+	[ -n "$d" ] && dark=$d
+fi
+case $accent in [0-5]) ;; *) accent=0 ;; esac
+set -- violet blue teal green amber rose
+shift "$accent"
+name=${1:-violet}
+[ "$dark" = 1 ] && mode=dark || mode=light
+overlay=$R/overlays/n72-$name-$mode/retropad.cfg
+
+mkdir -p $R/system $R/saves $R/states $R/logs
+cat > /run/n72-retro.cfg <<EOF
+screen_orientation = "$orient"
+input_overlay = "$overlay"
+EOF
+exec $R/bin/retroarch --config=$R/play.cfg --appendconfig=/run/n72-retro.cfg \
+	-L "$R/cores/${core}_libretro.so" "$rom"

@@ -201,7 +201,8 @@ for s in $STEPS; do
 		K=/build/kit/root/retro; rm -rf /build/kit; mkdir -p $K
 		cp -a $OUT/out/bin $OUT/out/cores $K/
 		[ -d $OUT/out/overlays ] && cp -a $OUT/out/overlays $K/
-		cp $NR/tools/bench.cfg $NR/tools/corebench.sh $NR/tools/play.cfg $NR/tools/play.sh $K/
+		cp $NR/tools/bench.cfg $NR/tools/corebench.sh $NR/tools/play.cfg $NR/tools/play.sh \
+			$NR/tools/n72-retro-launch $K/
 		tar -C /build/kit -czf $OUT/n72-retro-kit.tar.gz --numeric-owner .
 		ls -l $OUT/n72-retro-kit.tar.gz ;;
 	*) echo "unknown step $s"; exit 1 ;;

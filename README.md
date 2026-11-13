@@ -118,6 +118,17 @@ invisible hit boxes (diagonals included). `preview.png` in each set shows
 the layout. It covers the SNES pad (A B X Y, L R, Start, Select). Layouts
 for other systems come with the frontend.
 
+## Launching a game
+
+`/root/retro/n72-retro-launch [--rot 90|270] [--core NAME] ROM` picks the
+core from the file type (NES, GB/GBC, SNES, Mega Drive/SMS/GG/32X, GBA,
+PS1 cue/chd/pbp, arcade zip). It turns the picture to n72-ui's landscape
+side (n72-ui's 90/270 equal DRM's on both layers, so screen_orientation is
+1 or 3) and takes the overlay set from n72-ui's accent and dark/light in
+`/var/lib/n72/ui.conf`. It runs RetroArch with `play.cfg` plus
+`/run/n72-retro.cfg`. The Games app (phase 3) will start games through
+it.
+
 ## Measuring (phase 0)
 
 On the device: `/root/retro/corebench.sh CORE ROM [FRAMES]` prints wall and
