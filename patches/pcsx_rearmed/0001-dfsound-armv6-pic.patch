@@ -1,0 +1,17 @@
+--- a/plugins/dfsound/arm_utils.S	2026-11-14 02:34:52
++++ b/plugins/dfsound/arm_utils.S	2026-11-14 02:34:52
+@@ -25,6 +25,14 @@
+ 	movt	\reg, #:upper16:(ptr_\var-(1678f+8))
+ 1678:
+ 	ldr	\reg, [pc, \reg]
++#elif defined(TEXRELS_FORBIDDEN)
++	@ ARMv6 (no movw/movt): PC-relative load of the pointer in .data
++	ldr	\reg, 1679f
++1678:
++	ldr	\reg, [pc, \reg]
++	b	1680f
++1679:	.word	ptr_\var-(1678b+8)
++1680:
+ #elif defined(HAVE_ARMV7) && !defined(__PIC__)
+ 	movw	\reg, #:lower16:ESYM(\var)
+ 	movt	\reg, #:upper16:ESYM(\var)

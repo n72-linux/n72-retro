@@ -1,0 +1,84 @@
+--- a/pico/sound/mix_arm.S	2026-11-14 02:40:02
++++ b/pico/sound/mix_arm.S	2026-11-14 02:40:02
+@@ -297,6 +297,18 @@
+ 
+ @ filter out DC offset
+ @ in=int_sample (max 20 bit), y=filter memory, r8=tmp
++@ PC-relative address of filter (in .data): an absolute literal would be a
++@ text relocation, which a shared library loaded by musl cannot have
++.macro adr_filter reg
++    ldr     \reg, 7771f
++7772:
++    add     \reg, pc, \reg
++    b       7773f
++7771:
++    .word   filter-(7772b+8)
++7773:
++.endm
++
+ .macro DCfilt in y
+     rsb     r8, \y, \in, lsl #12	@ fixpoint 20.12
+     add     \y, \y, r8, asr #9		@ alpha = 1-1/512
+@@ -325,7 +337,7 @@
+     subs    r2, r2, #4
+     bmi     m32_16_st_end
+ 
+-    ldr     r12, =filter
++    adr_filter     r12
+     ldr     r8, [r12], #4
+     ldmia   r12, {r3,r10-r11,lr}
+     str     r8, [sp, #-4]!
+@@ -380,7 +392,7 @@
+     str     r4, [r0], #4
+ 
+ m32_16_st_no_unal2:
+-    ldr     r12, =filter
++    adr_filter     r12
+     add     r12,r12, #4
+     stmia   r12, {r3,r10-r11,lr}
+     add     sp, sp, #4
+@@ -394,7 +406,7 @@
+ mix_32_to_16_mono:
+     stmfd   sp!, {r4-r8,r10-r11,lr}
+ 
+-    ldr     r12, =filter
++    adr_filter     r12
+     ldr     r8, [r12], #4
+     ldmia   r12, {r10-r11}
+     str     r8, [sp, #-4]!
+@@ -480,7 +492,7 @@
+     strh    r4, [r0], #2
+ 
+ m32_16_mo_no_unal:
+-    ldr     r12, =filter
++    adr_filter     r12
+     add     r12,r12, #4
+     stmia   r12, {r10-r11}
+     add     sp, sp, #4
+@@ -509,7 +521,7 @@
+     ldr     r9, =mix_32_to_16_level
+     mov     lr, #1
+     ldr     r9, [r9]
+-    ldr     r12, =filter
++    adr_filter     r12
+     ldr     r8, [r12], #4
+     ldmia   r12, {r3,r10-r11,lr}
+     str     r8, [sp, #-4]!
+@@ -574,7 +586,7 @@
+     str     r4, [r0], #4
+ 
+ m32_16_st_l_no_unal2:
+-    ldr     r12, =filter
++    adr_filter     r12
+     add     r12,r12, #4
+     stmia   r12, {r3,r10-r11,lr}
+     add     sp, sp, #4
+@@ -585,7 +597,7 @@
+ 
+ .global mix_reset @ int alpha_q16
+ mix_reset:
+-    ldr     r2, =filter
++    adr_filter     r2
+     rsb     r0, r0, #0x10000
+ @    mov     r0, r0, asr #8
+     mov     r0, r0, asr #4

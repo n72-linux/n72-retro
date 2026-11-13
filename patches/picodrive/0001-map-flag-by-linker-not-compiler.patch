@@ -1,0 +1,11 @@
+--- a/Makefile	2026-11-14 02:38:28
++++ b/Makefile	2026-11-14 02:38:28
+@@ -403,7 +403,7 @@
+ 
+ ifneq ($(findstring gcc,$(CC)),)
+ ifneq ($(findstring SunOS,$(shell uname -a)),SunOS)
+-ifneq ($(findstring clang,$(shell $(CC) -v 2>&1)),)
++ifneq ($(findstring Darwin,$(shell uname -s)),)
+ LDFLAGS += -Wl,-map,$(TARGET).map
+ else
+ LDFLAGS += -Wl,-Map=$(TARGET).map

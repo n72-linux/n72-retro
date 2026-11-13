@@ -1,0 +1,181 @@
+#!/bin/sh
+# Cross-build RetroArch and libretro cores for the iPod touch 2G (Alpine
+# armhf: ARMv6 ARM1176, VFPv2, hard float, musl) in the n72-alpine container,
+# with its clang wrapper and /sysroot. Run from the workspace:
+#   docker run --rm --tmpfs /build:size=3g,exec -v ~/n72-linux:/work \
+#       n72-alpine sh n72-retro/build.sh [STEP...]
+# STEP: retroarch, or a core name (fceumm gambatte snes9x2005 picodrive gpsp
+# pcsx_rearmed mame2003_plus), or kit (pack the results for the device);
+# default: all of them, then kit.
+# Sources are shallow git clones in alpine-work/src/retro (pinned commits
+# below); each build runs in /build (tmpfs: the Mac's disk is nearly full)
+# and only the results land in n72-retro-build/out (stripped) and
+# n72-retro-build/debug (unstripped, for addr2line).
+set -e
+ROOT=/work
+NR=$ROOT/n72-retro
+SRC=$ROOT/alpine-work/src/retro
+OUT=$ROOT/n72-retro-build
+HOST=armv6-alpine-linux-musleabihf
+J=$(nproc)
+STEPS=${*:-"retroarch fceumm gambatte snes9x2005 picodrive gpsp pcsx_rearmed mame2003_plus kit"}
+
+# repository  commit (or tag)  for each step
+pin() {
+	case $1 in
+	retroarch)     echo "RetroArch v1.22.2" ;;
+	fceumm)        echo "libretro-fceumm e0f3086a8104f8fbbe49a2615b10401504a9533f" ;;
+	gambatte)      echo "gambatte-libretro 77f2567d718b8973d02caa2daa8dce4953faf811" ;;
+	snes9x2005)    echo "snes9x2005 a79dfe9047e7fec58808aefe48ad2bf499c7af11" ;;
+	picodrive)     echo "picodrive 1890c2932234c9d30f4cd3851d02228baae8f09e" ;;
+	gpsp)          echo "gpsp 5819380c2ffb0900219d700a382ee68c464ebb99" ;;
+	pcsx_rearmed)  echo "pcsx_rearmed 7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e" ;;
+	mame2003_plus) echo "mame2003-plus-libretro b8f3861f76cfa8e326ccd2ae14e5fc715228c1c7" ;;
+	*) echo "unknown step $1" >&2; exit 1 ;;
+	esac
+}
+
+# armhf libraries RetroArch links (cached .apks: no network on later runs)
+mkdir -p $ROOT/alpine-work/apk-cache
+apk add -q --root /sysroot --arch armhf --no-scripts --cache-dir $ROOT/alpine-work/apk-cache \
+	--keys-dir /usr/share/apk/keys/armhf \
+	libstdc++-dev g++ alsa-lib-dev zlib-dev libdrm-dev
+# C++ (the image only has the C wrapper): clang++ with the sysroot's libstdc++
+CXXW=/usr/local/bin/$HOST-g++
+if [ ! -x $CXXW ]; then
+	sed 's/^exec clang /exec clang++ /' /usr/local/bin/$HOST-gcc > $CXXW
+	chmod 755 $CXXW
+	ln -sf $HOST-g++ /usr/local/bin/$HOST-c++
+fi
+# GNU as for assembly clang's integrated assembler rejects (-fno-integrated-as)
+ln -sf /usr/bin/arm-none-eabi-as /usr/local/bin/$HOST-as
+export CC=$HOST-gcc CXX=$HOST-g++ AR=$HOST-ar STRIP=$HOST-strip
+export PKG_CONFIG_SYSROOT_DIR=/sysroot
+export PKG_CONFIG_LIBDIR=/sysroot/usr/lib/pkgconfig:/sysroot/usr/share/pkgconfig
+OPT="-O2 -g"
+
+# fetch (once) and copy the pinned tree into /build/<step>
+prepare() {
+	set -- $(pin $1) $1
+	repo=$1 rev=$2 step=$3
+	if [ ! -d $SRC/$repo ]; then
+		# into a temporary directory first: a failed fetch leaves nothing
+		t=$SRC/.$repo.part; rm -rf $t; mkdir -p $SRC
+		case $rev in
+		v*) git clone -q --depth 1 --branch $rev https://github.com/libretro/$repo.git $t ;;
+		*)  git init -q $t
+		    git -C $t remote add origin https://github.com/libretro/$repo.git
+		    git -C $t fetch -q --depth 1 origin $rev
+		    git -C $t -c advice.detachedHead=false checkout -q FETCH_HEAD ;;
+		esac
+		git -C $t submodule -q update --init --recursive --depth 1
+		mv $t $SRC/$repo
+	fi
+	rm -rf /build/$step
+	cp -a $SRC/$repo /build/$step
+	for p in $NR/patches/$step/*.patch; do
+		[ -f "$p" ] && patch -d /build/$step -p1 -s < $p
+	done
+	cd /build/$step
+}
+
+# install a core's .so (stripped) and its unstripped twin
+put_core() {
+	# musl's loader cannot apply text relocations: refuse such a core
+	if llvm-readelf -d $1 | grep -q TEXTREL; then
+		echo "$1 has text relocations"; exit 1
+	fi
+	mkdir -p $OUT/out/cores $OUT/debug
+	cp $1 $OUT/debug/
+	cp $1 $OUT/out/cores/
+	$STRIP $OUT/out/cores/${1##*/}
+	ls -l $OUT/out/cores/${1##*/}
+}
+
+# Makefile.libretro builds: our compiler, ARMv6 flags, no -march guesses
+# (flags through the environment: a command-line CFLAGS would wipe the
+# makefiles' own CFLAGS += lines)
+core_make() {
+	CFLAGS="$OPT" CXXFLAGS="$OPT" make -j$J -f ${MK:-Makefile.libretro} platform=${PLAT:-unix} \
+		CC=$CC CXX=$CXX AR=$AR "$@"
+}
+
+for s in $STEPS; do
+	echo "=== $s"
+	case $s in
+	retroarch)
+		prepare retroarch
+		# phase 0: no video or input drivers yet (core speed runs use the
+		# null video driver); ALSA audio, the command port, RGUI as a
+		# debugging menu. GLES 1.1 video (gl1 port) comes in phase 1.
+		CFLAGS="$OPT" CXXFLAGS="$OPT" ./configure --prefix=/usr --sysconfdir=/etc \
+			--disable-x11 --disable-wayland --disable-vulkan --disable-opengl \
+			--disable-opengl1 --disable-opengl_core --disable-egl --disable-kms \
+			--disable-sdl --disable-sdl2 --disable-qt --disable-ffmpeg \
+			--disable-pulse --disable-jack --disable-oss --disable-pipewire \
+			--disable-al --disable-freetype --disable-udev --disable-libusb \
+			--disable-materialui --disable-xmb --disable-ozone --enable-rgui \
+			--disable-cheevos --disable-discord --disable-translate \
+			--disable-accessibility --disable-v4l2 --disable-videocore \
+			--disable-online_updater --disable-ssl --disable-builtinmbedtls \
+			--disable-qt --disable-cdrom --disable-shaderpipeline \
+			--disable-glsl --disable-cg --disable-slang --disable-spirv_cross \
+			--disable-glslang \
+			--enable-alsa --enable-threads --enable-command --enable-networking \
+			--enable-zlib --enable-floathard
+		make -j$J
+		mkdir -p $OUT/out/bin $OUT/debug
+		cp retroarch $OUT/debug/
+		cp retroarch $OUT/out/bin/
+		$STRIP $OUT/out/bin/retroarch
+		ls -l $OUT/out/bin/retroarch
+		;;
+	fceumm)
+		prepare fceumm
+		core_make
+		put_core fceumm_libretro.so ;;
+	gambatte)
+		prepare gambatte
+		core_make
+		put_core gambatte_libretro.so ;;
+	snes9x2005)
+		prepare snes9x2005
+		MK=Makefile core_make
+		put_core snes9x2005_libretro.so ;;
+	picodrive)
+		prepare picodrive
+		# ARCH=arm picks its ARM defaults: Cyclone 68000 and DRZ80 in
+		# assembly, SH2 and SVP dynarecs, assembly renderer and mixer
+		# Its assembly is pre-UAL (stmneia...): GNU as, not clang's.
+		# The Cyclone generator runs here: build it with the host compiler.
+		apk add -q --cache-dir $ROOT/alpine-work/apk-cache g++ >/dev/null
+		# (CC through the environment only: a command-line CC would reach
+		# the generator's sub-make too)
+		CFLAGS="$OPT -fno-integrated-as" make -j$J -f Makefile.libretro \
+			platform=unix ARCH=arm HAVE_ARMv6=1 CYCLONE_CC=gcc CYCLONE_CXX=g++
+		put_core picodrive_libretro.so ;;
+	gpsp)
+		prepare gpsp
+		MK=Makefile core_make CPU_ARCH=arm HAVE_DYNAREC=1
+		put_core gpsp_libretro.so ;;
+	pcsx_rearmed)
+		prepare pcsx_rearmed
+		# ari64 ARM dynarec; no NEON on the ARM1176, so the unai GPU.
+		# Its assembly is pre-UAL (ldmeqfd...): GNU as, not clang's.
+		OPT="$OPT -fno-integrated-as" core_make ARCH=arm DYNAREC=ari64 HAVE_NEON=0 \
+			BUILTIN_GPU=unai
+		put_core pcsx_rearmed_libretro.so ;;
+	mame2003_plus)
+		prepare mame2003_plus
+		MK=Makefile core_make ARCH=arm
+		put_core mame2003_plus_libretro.so ;;
+	kit)
+		# the phase 0 kit for the device: /root/retro/{bin,cores} + bench tools
+		K=/build/kit/root/retro; rm -rf /build/kit; mkdir -p $K
+		cp -a $OUT/out/bin $OUT/out/cores $K/
+		cp $NR/tools/bench.cfg $NR/tools/corebench.sh $K/
+		tar -C /build/kit -czf $OUT/n72-retro-phase0.tar.gz --numeric-owner .
+		ls -l $OUT/n72-retro-phase0.tar.gz ;;
+	*) echo "unknown step $s"; exit 1 ;;
+	esac
+done
