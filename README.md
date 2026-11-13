@@ -58,11 +58,13 @@ The patches are made from the `n72` branch of the worktree
   turned on the GPU. Restoring the CRTC switches the plane off and
   straightens it first. A new orientation takes effect at the next video
   init.
+- 0003 KMS devices are tried in name order (card0 first). A device whose
+  DRM master another program holds (n72-ui on card1) is passed over.
 
 Device tests (phase 1): `/root/retro/play.sh CORE ROM [SECS]` with
 `play.cfg` (gl1 + kms, vsync, ALSA, orientation 1). Things to check first:
 
-- RetroArch picks card0 (layer 0), not card1 (n72-ui's layer).
+- RetroArch picks card0 (layer 0), not card1 (n72-ui's layer; patch 0003).
 - The 480x320 frame buffer is accepted with ROTATE_90.
 - The picture shows on layer 0 under n72-ui's layer 1.
 - XRGB8888 cores (gambatte) draw opaque.

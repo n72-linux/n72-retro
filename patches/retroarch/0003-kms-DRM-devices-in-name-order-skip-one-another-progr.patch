@@ -1,0 +1,50 @@
+From 91760e497a6fa04b879b2b0650d43280624163b8 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 02:59:40 +0530
+Subject: [PATCH 3/3] kms: DRM devices in name order; skip one another program
+ drives
+
+dir_list_new gives /dev/dri in directory order, so with several KMS
+devices (the N72's display layers: card0 layer 0, card1 the launcher's
+layer) the device RetroArch took could change between boots. Try them
+in name order, and pass over a device whose DRM master another program
+holds instead of fighting over it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gfx/drivers_context/drm_ctx.c | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
+index 5e0c092..20f1f04 100644
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -732,6 +732,11 @@ static void *gfx_ctx_drm_init(void *video_driver)
+    drm->fd = -1;
+ 
+    gpu_descriptors = dir_list_new("/dev/dri", NULL, false, true, false, false);
++   /* in name order (card0 first), not the directory's: with several KMS
++    * devices (display layers of one panel) the first must be the same
++    * every time */
++   if (gpu_descriptors)
++      dir_list_sort(gpu_descriptors, true);
+ 
+ nextgpu:
+    free_drm_resources(drm);
+@@ -789,7 +794,12 @@ nextgpu:
+       drm->fb_height = g_drm_connector->modes[0].vdisplay;
+    }
+ 
+-   drmSetMaster(g_drm_fd);
++   /* a device another program drives (it holds DRM master) is not ours */
++   if (drmSetMaster(g_drm_fd) && !drmIsMaster(g_drm_fd))
++   {
++      RARCH_WARN("[KMS] %s is in use (no DRM master), trying the next.\n", gpu);
++      goto nextgpu;
++   }
+ 
+    drm->gbm_dev      = gbm_create_device(fd);
+ 
+-- 
+2.54.0 (Apple Git-157)
+
