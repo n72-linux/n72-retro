@@ -210,9 +210,40 @@ Stage timing (`profile.sh`, `RETROARCH_N72_TIMING=1`, ms per frame, averages):
 3. SNES with audio off spends 17 ms outside video, against 5.7 ms with
    null video. That needs perf.
 
-(1) and (2) are being fixed in n72-gles on branch `retro-stream`
-(worktree `.wt-gles-retro`), for review by n72-gles' owner. (3) waits
-for the perf kernel (`perfprof.sh`).
+### Fixes and the next limits (perf kernel k39perf, 2026-11-14)
+
+n72-gles branch `retro-stream` (worktree `.wt-gles-retro`, written by a
+Fable 5.2 agent and handed to n72-gles' owner, the native iOS runner
+session, for review). It brings Mesa-style `has_free_buffers`, the EGL
+render buffer taken when a frame begins, word-sized writes into the
+twiddled store, and no GPU wait unless the frame in flight uses the
+texture. Tried on the device for RetroArch only
+(`/root/retro/lib-test`):
+- upload 9.2 -> 1.7 ms
+- "wait, no free buffer" 20 -> 0 ms
+- the period stays 50 ms: RetroArch now waits ~28 ms for the *previous*
+  page flip. A flip completes about one vblank later than "GPU done, then
+  the next vblank". That's on the n72-clcd/atomic-commit side (implicit
+  MBX fence wait, commit stalls), passed to the device-stack session
+  with a trace plan.
+
+perf (`perfprof.sh`, cpu-clock, old n72-gles):
+
+| | SNES | NES |
+|---|---|---|
+| core | 44% (DrawTile16 14, DrawBackground 8, S9xUpdateScreen 7) | 57% (RefreshLine 16, X6502_Run 15) |
+| n72-gles | 24% (the texture store loop; fixed above) | 11% |
+| kernel | 13% (path lookups, kernfs: some file is read every frame) | 15% |
+| musl memset/memcpy | 10% | 6% |
+| retroarch | 6% (sinc resampler 3.4) | 8% (sinc 5) |
+
+The null-video benchmark understates the cores: they skip rendering when
+there's no video. With rendering, SNES needs about 13 ms of core time per
+frame. Even after the n72-gles fixes and a flip that lands on time, a
+frame costs ~24 ms of CPU in total, so 30 fps, not 60. Next on the CPU:
+- find and remove the per-frame file accesses (`strace -c`)
+- build the cores for speed (flags, PGO)
+- see who calls memset/memcpy per frame
 
 ## Measuring (phase 0)
 
