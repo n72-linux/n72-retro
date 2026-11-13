@@ -1,0 +1,67 @@
+From c5cef091944a19f3ea8c63e8d6767dfa2fdef7b2 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 03:58:40 +0530
+Subject: [PATCH 6/6] kms: CRTC off before turning the plane; udev: skip
+ grabbed pointers
+
+On the iPod the plane still showed the console's upright buffer, and a
+turned plane cannot show it: the rotation was refused. Switch the CRTC
+off first (ours goes on right after).
+
+A pointer another program holds with EVIOCGRAB sends nothing (n72-ui
+grabs the touch screen and forwards app touches through its own uinput
+device): don't take it as pointer #0.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gfx/drivers_context/drm_ctx.c |  4 ++++
+ input/drivers/udev_input.c    | 18 ++++++++++++++++++
+ 2 files changed, 22 insertions(+)
+
+diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
+index 8012938..6f09d1e 100644
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -948,6 +948,10 @@ static bool gfx_ctx_drm_set_video_mode(void *data,
+    /* The screen orientation, turned by the display itself (the primary
+     * plane's rotation): nothing is turned on the GPU. A picture turned by
+     * 90 or 270 degrees is the mode's size with width and height swapped. */
++   /* (a plane showing an upright buffer, e.g. the console's, cannot be
++    * turned under it: switch the CRTC off first; ours goes on below) */
++   if ((enum rotation)settings->uints.screen_orientation != ORIENTATION_NORMAL)
++      drmModeSetCrtc(g_drm_fd, g_crtc_id, 0, 0, 0, NULL, 0, NULL);
+    switch (drm_set_plane_rotation(g_drm_fd, g_crtc_id,
+             (enum rotation)settings->uints.screen_orientation))
+    {
+diff --git a/input/drivers/udev_input.c b/input/drivers/udev_input.c
+index aa9d7f0..70cb4c9 100644
+--- a/input/drivers/udev_input.c
++++ b/input/drivers/udev_input.c
+@@ -3447,6 +3447,24 @@ static int udev_input_add_device(udev_input_t *udev,
+          }
+       }
+ 
++      /* a pointer another program has grabbed (EVIOCGRAB) sends us
++       * nothing: e.g. a touch screen whose events a launcher reads and
++       * forwards through a uinput device of its own, which we use */
++      if (mouse)
++      {
++         if (ioctl(fd, EVIOCGRAB, (void*)1) < 0)
++         {
++            if (errno == EBUSY)
++            {
++               RARCH_LOG("[udev] \"%s\" is grabbed by another program, not used.\n",
++                     device->ident);
++               goto end;
++            }
++         }
++         else
++            ioctl(fd, EVIOCGRAB, (void*)0);
++      }
++
+       device->mouse.x_min = 0;
+       device->mouse.y_min = 0;
+       device->mouse.x_max = 0;
+-- 
+2.54.0 (Apple Git-157)
+

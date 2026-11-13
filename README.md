@@ -71,6 +71,10 @@ The patches are made from the `n72` branch of the worktree
   panel's axes don't turn with the picture. Touch screens are also opened
   at start-up, not only on hotplug. libudev-zero ships in the kit
   (`/root/retro/lib`, LD_LIBRARY_PATH in the scripts), not as a system package.
+- 0006 The CRTC goes off before the plane turns: the console's upright buffer
+  on layer 0 can't be shown turned, and the iPod refused the rotation.
+  udev also skips pointers another program has grabbed (n72-ui grabs
+  Zephyr2), so pointer #0 is "n72-ui touch".
 - 0005 `RETROARCH_DRM_DRIVER=n72-clcd` picks the KMS device by its DRM
   driver's name (layer 0). Card numbers aren't stable across kernels, so
   the scripts set it.
@@ -132,6 +136,37 @@ side (n72-ui's 90/270 equal DRM's on both layers, so screen_orientation is
 `/var/lib/n72/ui.conf`. It runs RetroArch with `play.cfg` plus
 `/run/n72-retro.cfg`. The Games app (phase 3) will start games through
 it.
+
+## Device results (2026-11-14, night; panel off, speaker muted)
+
+Speed runs (`benchall.sh 1800`, null video, unthrottled; ms per frame, CPU
+time; with ALSA = core + resampler + ALSA):
+
+| Core | Game | core only | with ALSA | peak RSS |
+|---|---|---|---|---|
+| fceumm | RoboRun (NES) | 20.0 | 22.7 | 14 MiB |
+| gambatte | µCity (GBC) | 7.1 | 9.2 | 14 MiB |
+| snes9x2005 | Gothicvania (SNES) | 5.7 | 7.7 | 20 MiB |
+| gpsp | Blind Jump (GBA) | 9.9 | 11.5 | 29 MiB |
+| pcsx_rearmed | Quake PSX (PS1) | 6.3 | 7.9 | 28 MiB |
+
+These are preliminary. With null video nobody presses a button, so SNES and
+PS1 probably sat on title or boot screens. fceumm at 20 ms on a NES game is
+far too slow for this CPU and needs looking into (build flags, a profile).
+The ALSA path costs 1.6–2.5 ms per frame.
+
+On layer 0, all five ran through gl1/GLES 1.1 with no errors:
+- The device was picked by name (n72-clcd).
+- Each frame is one RGB565 sub-image upload into a twiddled 256x256 texture.
+- The display turns a 480x320 picture.
+- Touch comes from "n72-ui touch".
+- The plane is straight again afterwards (debugfs `rotation=1` means
+  DRM_MODE_ROTATE_0).
+
+Frame rate wasn't measurable: the panel was off, so 20 Hz vblank fallback.
+Next, with the panel lit: fps, the picture's direction, touch direction
+on the overlay. `tools/n72rot.c` (static) prints or sets layer 0's
+rotation.
 
 ## Measuring (phase 0)
 
