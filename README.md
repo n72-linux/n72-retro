@@ -168,6 +168,32 @@ Next, with the panel lit: fps, the picture's direction, touch direction
 on the overlay. `tools/n72rot.c` (static) prints or sets layer 0's
 rotation.
 
+### Frame rate on the lit panel (2026-11-14, `fpsbench.sh`)
+
+Layer 0, gl1/GLES 1.1, vsync, ALSA with audio sync, overlay on (fps over 900
+frames, start-up left out):
+
+| Core | fps |
+|---|---|
+| fceumm (NES) | 30.3 |
+| gambatte (GBC) | 36.5 |
+| snes9x2005 (SNES) | 20.7 |
+| gpsp (GBA) | 30.6 |
+| pcsx_rearmed (PS1, Quake boot/title) | 61.5 |
+
+SNES with the overlay off gave 21.6 fps; with audio off as well, 29.5. The
+overlay costs nothing measurable. The video path alone misses vblank (more
+than 16.7 ms per frame, although the core takes 5.7 ms), and audio sync
+costs more on top. Suspects:
+- The GPU's fill per frame (a full-screen clear plus the scaled game quad
+  on an MBX at ~25 Mpix/s).
+- n72-gles waiting for the GPU (`gl_gpu_sync` in the texture upload)
+  serializing emulation and rendering.
+- Page flip waits in the drm context.
+
+Next: time each stage per frame on the device (core, upload, draw, swap,
+flip wait).
+
 ## Measuring (phase 0)
 
 On the device: `/root/retro/corebench.sh CORE ROM [FRAMES]` prints wall and
