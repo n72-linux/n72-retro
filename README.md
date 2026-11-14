@@ -259,6 +259,19 @@ buttons switch between, plus a RetroArch menu button.
 Our Material You pad stays available: write `material` to
 `/var/lib/n72/retro-overlay`.
 
+### Settings: RetroArch's own menu (RGUI)
+
+At the user's choice, settings go through RetroArch's menu. The flat
+overlays' top-centre button opens it. The overlay stays up in the menu, so
+its d-pad and A/B drive it, and taps on entries work too
+(`menu_pointer_enable`). Settings persist in
+`/root/.config/retroarch/retroarch.cfg`, seeded once from
+`tools/defaults.cfg` (auto save and load of state, so Home doesn't lose
+your place; `quit_press_twice` off) and saved on exit. Each launch forces
+only what this device needs (`/run/n72-retro.cfg`): gl1 on kms, the
+screen side, udev input, ALSA `n72out`, RGUI, the command port, and the
+system's overlay.
+
 ## Measuring (phase 0)
 
 On the device: `/root/retro/corebench.sh CORE ROM [FRAMES]` prints wall and
