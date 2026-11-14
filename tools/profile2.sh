@@ -3,8 +3,8 @@
 # system calls per frame.
 #   profile2.sh CORE ROM [FRAMES]
 # For each run: panel_power 1 just before, the frame interrupts counted
-# during the run (should be ~60/s), panel_power read after. Libraries: the
-# system n72-gles ("sys") and /root/retro/lib-test ("test", if there).
+# during the run (should be ~60/s), panel_power read after. n72-gles: the
+# system's (main since cba2ddb has the retro-stream fixes).
 R=/root/retro P=/sys/devices/platform/soc/38900000.lcd/panel_power
 export RETROARCH_DRM_DRIVER=n72-clcd
 core=$1 rom=$2 n=${3:-600}
@@ -24,7 +24,6 @@ run() {	# name libdir [wrapper...]
 		grep -E 'period|upload|wait|video|core'
 }
 run sys /usr/lib
-[ -f $R/lib-test/libn72gles.so.1 ] && run test $R/lib-test
 if command -v strace >/dev/null; then
 	echo "== system calls ($n frames)"
 	run strace /usr/lib strace -f -c -o $R/logs/p2-strace.txt
