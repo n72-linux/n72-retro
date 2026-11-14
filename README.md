@@ -251,3 +251,17 @@ On the device: `/root/retro/corebench.sh CORE ROM [FRAMES]` prints wall and
 CPU ms per frame, with audio off and with ALSA, plus peak RSS. 60 Hz
 systems need well under 16.7 ms, because video upload and presentation
 still come on top (phase 1).
+
+### Recheck, panel lit (2026-11-14, frame interrupts ~60/s throughout)
+
+- Old n72-gles (`.prev`): SNES period 46–48 ms, upload 9.2 ms, "wait, no
+  free buffer" 17 ms. The buffer wait was real.
+- New n72-gles (system, merged): the run failed with "Cannot initialize
+  input driver" (the same binary and config had worked with the old lib).
+  Not measured yet; look at the udev input init first.
+- strace over 300 frames: ~3,000 walks through /sys (`/sys/dev/char`,
+  `/sys/devices/virtual/tty`, ...) and repeated sysfs reads for the sound
+  card (`controlC0`). That's libudev-zero enumerating devices again and
+  again (RetroArch's udev input/joypad hotplug), and the source of the 13%
+  kernel time. Next: find which RetroArch call re-enumerates per frame
+  (udev joypad hotplug poll with libudev-zero), and fix it at the root.
