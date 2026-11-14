@@ -287,3 +287,12 @@ about five times, several seconds of start-up. The video path is done; the
 cores (plus audio) are the whole limit now. Next: core build tuning (clang
 vs gcc, -O3, PGO, ARM1176 specifics), and the resampler's cost without
 lowering its quality.
+
+## Kits: how to make and unpack them
+
+Kits hold only `retro/...`, owned by root, and are made in the container
+(`build.sh kit`). Unpack them with `tar xzf KIT -C /root`. Never make a
+kit on the Mac, and never let one contain `./` or `./root/`. Unpacked as
+root at `/`, such entries give `/` and `/root` the archive's owner and
+modes. On 2026-11-14 a Mac-made kit (uid 501) did exactly that, and
+Dropbear refused every key until `/root` was root-owned again.

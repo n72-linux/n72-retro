@@ -218,7 +218,12 @@ for s in $STEPS; do
 		ls $K/lib
 		cp $NR/tools/bench.cfg $NR/tools/corebench.sh $NR/tools/play.cfg $NR/tools/play.sh \
 			$NR/tools/n72-retro-launch $NR/tools/benchall.sh $NR/tools/quiet.sh $NR/tools/fpsbench.sh $K/
-		tar -C /build/kit -czf $OUT/n72-retro-kit.tar.gz --numeric-owner .
+		# only retro/... and root-owned: extract with tar xzf ... -C /root.
+		# Never "./" or "./root" entries: extracting those as root would
+		# give / and /root this archive's owner and modes (a Mac-made one
+		# chowned /root to uid 501 once, and dropbear then refused all keys)
+		chown -R 0:0 /build/kit/root/retro
+		tar -C /build/kit/root -czf $OUT/n72-retro-kit.tar.gz --numeric-owner retro
 		ls -l $OUT/n72-retro-kit.tar.gz ;;
 	*) echo "unknown step $s"; exit 1 ;;
 	esac

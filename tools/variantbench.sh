@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Core-only speed of every build variant (retrobench: the core renders every
 # frame; no display, no sound device). /root/retro/variants/<variant>/<core>.so
 #   variantbench.sh [FRAMES] [WARMUP]
@@ -8,6 +9,7 @@ for core_game in "snes9x2005 snes/gothicvania.sfc" "fceumm nes/RoboRun-NES_1.1.n
 	set -- $core_game
 	echo "== $1"
 	for d in $R/variants/*/; do
+		case $d in *pgogen*) continue ;; esac
 		so=$d${1}_libretro.so
 		[ -f $so ] || continue
 		printf '%-22s ' "$(basename $d)"

@@ -23,7 +23,7 @@ build() {	# variant core makefile-sed extra-cflags
 	rm -rf $R/src; cp -a $SRC/$repo $R/src
 	[ -n "$sedx" ] && sed -i "$sedx" $R/src/$mk
 	echo "##### $v $c"
-	chroot $R sh -c "cd /src && CFLAGS='-g $TUNE $cf' make -j4 -f $mk platform=unix CC=gcc" > /build/$v-$c.log 2>&1 ||
+	chroot $R sh -c "cd /src && CFLAGS='-g $TUNE $cf' LDFLAGS='$cf' make -j4 -f $mk platform=unix CC=gcc" > /build/$v-$c.log 2>&1 ||
 		{ tail -5 /build/$v-$c.log; return 1; }
 	mkdir -p $V/$v/out/cores
 	cp $R/src/$out $V/$v/out/cores/
@@ -31,7 +31,25 @@ build() {	# variant core makefile-sed extra-cflags
 }
 O3='s/-O2\([[:space:]]\|$\)/-O3\1/g'
 NB='s/-fno-builtin//g'
-for c in snes9x2005 fceumm; do
-	build gcc-o2 $c "" ""
-	build gcc-o3-builtin $c "$O3;$NB" ""
-done
+# MODE (first argument): variants (default), pgo-gen (instrumented builds;
+# their profiles land under GCOV_PREFIX on the device), pgo-use (rebuild
+# with the profiles in /work/n72-retro-build/pgo/<core>/, which mirror the
+# objects' paths: /src/...)
+case ${1:-variants} in
+variants)
+	for c in snes9x2005 fceumm; do
+		build gcc-o2 $c "" ""
+		build gcc-o3-builtin $c "$O3;$NB" ""
+	done ;;
+pgo-gen)
+	for c in snes9x2005 fceumm; do
+		build gcc-o3-builtin-pgogen $c "$O3;$NB" "-fprofile-generate -fprofile-update=single"
+	done ;;
+pgo-use)
+	for c in snes9x2005 fceumm; do
+		P=/work/n72-retro-build/pgo/$c
+		[ -d $P ] || { echo "no profile for $c in $P"; continue; }
+		rm -rf $R/pgo; mkdir -p $R/pgo; cp -a $P/. $R/pgo/
+		build gcc-o3-builtin-pgo $c "$O3;$NB" "-fprofile-use -fprofile-dir=/pgo -fprofile-partial-training -Wno-missing-profile"
+	done ;;
+esac
