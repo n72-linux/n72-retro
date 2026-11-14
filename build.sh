@@ -203,6 +203,20 @@ for s in $STEPS; do
 		python3 $NR/tools/mkoverlay.py $OUT/out/overlays \
 			$ROOT/lvgl-src/lvgl/scripts/built_in_font/Montserrat-Medium.ttf | tail -1
 		;;
+	vkit)
+		# the build variants (tools/variants*.sh) with retrobench and the
+		# bench/PGO scripts: retro/variants/<variant>/<core>.so, root-owned,
+		# for tar xzf ... -C /root
+		K=/build/vkit/retro; rm -rf /build/vkit; mkdir -p $K/variants
+		for d in $OUT/variants/*/; do
+			v=$(basename $d); mkdir -p $K/variants/$v
+			cp $d/out/cores/*.so $K/variants/$v/
+			case $v in *pgogen*) ;; *) $STRIP $K/variants/$v/*.so ;; esac
+		done
+		cp $OUT/retrobench $NR/tools/variantbench.sh $NR/tools/pgotrain.sh $K/
+		chown -R 0:0 $K
+		tar -C /build/vkit -czf $OUT/n72-retro-variants.tar.gz --numeric-owner retro
+		ls -l $OUT/n72-retro-variants.tar.gz ;;
 	kit)
 		# the phase 0 kit for the device: /root/retro/{bin,cores} + bench tools
 		K=/build/kit/root/retro; rm -rf /build/kit; mkdir -p $K
