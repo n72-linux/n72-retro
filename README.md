@@ -288,6 +288,19 @@ cores (plus audio) are the whole limit now. Next: core build tuning (clang
 vs gcc, -O3, PGO, ARM1176 specifics), and the resampler's cost without
 lowering its quality.
 
+### Release cores
+
+snes9x2005 and fceumm are built with gcc -O3 + PGO, using the profiles in
+`pgo/` (from `pgotrain.sh`; they belong to the pinned sources and flags).
+gambatte is built with gcc -O2. This is the `release` mode of
+`tools/variants-gcc.sh`, which runs after `build.sh`'s core steps and
+before `kit`:
+
+    docker run --rm --privileged --tmpfs /build:size=1g,exec \
+        -v ~/n72-linux:/work n72-alpine sh n72-retro/tools/variants-gcc.sh release
+
+The other cores stay clang -O2 until their gcc builds have been measured.
+
 ## Kits: how to make and unpack them
 
 Kits hold only `retro/...`, owned by root, and are made in the container

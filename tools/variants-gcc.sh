@@ -14,6 +14,7 @@ apk add -q -U --root $R --arch armhf --initdb --keys-dir $R/etc/apk/keys \
 	--cache-dir /work/alpine-work/apk-cache busybox musl-dev gcc g++ make binutils
 gcc_ver=$(chroot $R gcc -dumpversion); echo "gcc $gcc_ver (armhf, $(chroot $R gcc -Q --help=target 2>/dev/null | grep -E '^ +-march=|^ +-mfpu=|^ +-mfloat-abi=' | tr -s ' ' | tr '\n' ' '))"
 TUNE="-mtune=arm1176jzf-s"
+strip_arm() { llvm-strip "$1"; }
 build() {	# variant core makefile-sed extra-cflags
 	v=$1 c=$2 sedx=$3 cf=$4
 	args=
@@ -58,6 +59,23 @@ variants)
 		build gcc-o2 $c "" ""
 		build gcc-o3-builtin $c "$O3;$NB" ""
 	done ;;
+release)
+	# the release cores where gcc won (README "Core build tuning"): built
+	# here, copied over the clang ones in out/cores and debug/ (run after
+	# build.sh's own core steps, before "kit")
+	O=/work/n72-retro-build
+	rel() {	# variant core sed cflags
+		build $1 $2 "$3" "$4" || exit 1
+		cp $V/$1/out/cores/$2_libretro.so $O/debug/
+		cp $V/$1/out/cores/$2_libretro.so $O/out/cores/
+		strip_arm $O/out/cores/$2_libretro.so
+	}
+	export PGO_FROM=/work/n72-retro/pgo
+	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
+	rel rel-snes9x2005 snes9x2005 "$O3;$NB" "$PU"
+	rel rel-fceumm fceumm "$O3;$NB" "$PU"
+	unset PGO_FROM
+	rel rel-gambatte gambatte "" "" ;;
 others)
 	for c in gambatte gpsp pcsx_rearmed; do
 		build gcc-o2 $c "" "" || true
