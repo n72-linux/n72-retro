@@ -245,6 +245,20 @@ frame costs ~24 ms of CPU in total, so 30 fps, not 60. Next on the CPU:
 - build the cores for speed (flags, PGO)
 - see who calls memset/memcpy per frame
 
+### RetroArch's own overlays (default since 2026-11-14)
+
+At the user's request the launcher uses RetroArch's own "flat" gamepads
+from libretro/common-overlays (CC-BY-4.0; shallow clone in
+`alpine-work/src/retro/common-overlays`, shipped in the kit as
+`overlays/flat` with `COPYING` and `SOURCE`), one layout per system:
+snes9x2005 snes, fceumm nes, gambatte gameboy, gpsp gba, picodrive genesis
+(sms for .sms/.gg/.sg), pcsx_rearmed psx, mame2003-plus arcade. Each has
+landscape A/B, portrait and hidden layouts, which the overlay's own top
+buttons switch between, plus a RetroArch menu button.
+`input_overlay_auto_scale` keeps the 16:9-designed images' shape on 3:2.
+Our Material You pad stays available: write `material` to
+`/var/lib/n72/retro-overlay`.
+
 ## Measuring (phase 0)
 
 On the device: `/root/retro/corebench.sh CORE ROM [FRAMES]` prints wall and

@@ -24,8 +24,8 @@ done
 rom=$1
 [ -f "$rom" ] || { echo "usage: $0 [--rot 90|270] [--core NAME] ROM" >&2; exit 2; }
 
+ext=$(echo "${rom##*.}" | tr 'A-Z' 'a-z')
 if [ -z "$core" ]; then
-	ext=$(echo "${rom##*.}" | tr 'A-Z' 'a-z')
 	case $ext in
 	nes|fds|unf|unif)        core=fceumm ;;
 	gb|gbc|dmg)              core=gambatte ;;
@@ -52,12 +52,31 @@ if [ -f $UI_CONF ]; then
 	[ -n "$a" ] && accent=$a
 	[ -n "$d" ] && dark=$d
 fi
+# The gamepad: RetroArch's own "flat" overlay for the system (default), or
+# our Material You pad in n72-ui's accent when
+# /var/lib/n72/retro-overlay says "material"
+style=flat
+[ -f /var/lib/n72/retro-overlay ] && style=$(cat /var/lib/n72/retro-overlay)
+case $core in
+snes9x2005)    flat=snes ;;
+fceumm)        flat=nes ;;
+gambatte)      flat=gameboy ;;
+gpsp)          flat=gba ;;
+picodrive)     case $ext in sms|gg|sg) flat=sms ;; *) flat=genesis ;; esac ;;
+pcsx_rearmed)  flat=psx ;;
+mame2003_plus) flat=arcade ;;
+*)             flat=retropad ;;
+esac
 case $accent in [0-5]) ;; *) accent=0 ;; esac
 set -- violet blue teal green amber rose
 shift "$accent"
 name=${1:-violet}
 [ "$dark" = 1 ] && mode=dark || mode=light
-overlay=$R/overlays/n72-$name-$mode/retropad.cfg
+if [ "$style" = material ] || [ ! -f $R/overlays/flat/$flat.cfg ]; then
+	overlay=$R/overlays/n72-$name-$mode/retropad.cfg
+else
+	overlay=$R/overlays/flat/$flat.cfg
+fi
 
 mkdir -p $R/system $R/saves $R/states $R/logs
 cat > /run/n72-retro.cfg <<EOF

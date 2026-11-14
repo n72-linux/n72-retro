@@ -222,6 +222,18 @@ for s in $STEPS; do
 		K=/build/kit/root/retro; rm -rf /build/kit; mkdir -p $K
 		cp -a $OUT/out/bin $OUT/out/cores $K/
 		[ -d $OUT/out/overlays ] && cp -a $OUT/out/overlays $K/
+		# RetroArch's own "flat" gamepads, one layout per system
+		# (libretro/common-overlays, CC-BY-4.0; see overlays/flat/SOURCE)
+		CO=$SRC/common-overlays
+		if [ -d $CO/gamepads/flat ]; then
+			mkdir -p $K/overlays/flat
+			cp -a $CO/gamepads/flat/*.cfg $CO/gamepads/flat/img $K/overlays/flat/
+			cp $CO/COPYING $K/overlays/flat/COPYING
+			printf '%s\n' "RetroArch's \"flat\" gamepad overlays, from" \
+				"https://github.com/libretro/common-overlays (gamepads/flat)," \
+				"commit $(git -C $CO rev-parse --short HEAD), licence CC-BY-4.0 (COPYING)." \
+				> $K/overlays/flat/SOURCE
+		fi
 		# libudev-zero (RetroArch's udev input) beside it, not as a system
 		# package: the scripts set LD_LIBRARY_PATH=/root/retro/lib
 		apk add -q --root /sysroot --arch armhf --no-scripts \
