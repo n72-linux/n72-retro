@@ -11,7 +11,7 @@ mkdir -p $R/etc/apk/keys
 cp /usr/share/apk/keys/armhf/*.pub $R/etc/apk/keys/
 printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.24/main > $R/etc/apk/repositories
 apk add -q -U --root $R --arch armhf --initdb --keys-dir $R/etc/apk/keys \
-	--cache-dir /work/alpine-work/apk-cache busybox musl-dev gcc g++ make binutils
+	--cache-dir /work/alpine-work/apk-cache busybox musl-dev gcc g++ make binutils linux-headers
 gcc_ver=$(chroot $R gcc -dumpversion); echo "gcc $gcc_ver (armhf, $(chroot $R gcc -Q --help=target 2>/dev/null | grep -E '^ +-march=|^ +-mfpu=|^ +-mfloat-abi=' | tr -s ' ' | tr '\n' ' '))"
 TUNE="-mtune=arm1176jzf-s"
 strip_arm() { llvm-strip "$1"; }
