@@ -367,3 +367,26 @@ gpsp and pcsx_rearmed are no faster with gcc (7.30/7.33 and 2.82/2.81 ms;
 their time goes to dynarec-generated code), so they stay on clang. What's
 left: SNES core 13.9 ms plus ~4 ms of audio and frontend outside video,
 plus 3.2 ms of video.
+
+### 16-bit audio path (RetroArch patch 0010)
+
+The flush's float path cost ~2.2 ms per SNES frame: s16 to float, the
+NORMAL Kaiser sinc in C floats on the VFP11, then float to s16 for
+`n72out`. Patch 0010 runs the same filter in integers (Q30 coefficients,
+64-bit sums, rounding) whenever nothing needs floats: 16-bit output,
+unity gain, no DSP filter, no mixer. Quality, from
+`tests/sinc_s16_quality.c` (host and ARM1176 under qemu give the same
+results):
+
+| tone | level | THD+N, float path | THD+N, 16-bit path |
+|---|---|---|---|
+| 100 Hz | -1 dBFS | -71.2 dB | -71.3 dB |
+| 1 kHz | -1 dBFS | -66.1 | -66.1 |
+| 5 kHz | -1 dBFS | -66.1 | -66.1 |
+| 12 kHz | -1 dBFS | -61.5 | -61.5 |
+| 100 Hz .. 12 kHz | -40 dBFS | -51.3 .. -54.3 | -52.8 .. -55.3 (rounding, not truncation) |
+
+A log sweep from 20 Hz to 15.5 kHz differs by at most 1 LSB between the
+paths, so there's no added aliasing or imaging. `tests/sinc_s16_test.c` gives
+the same 1 LSB over 882k samples of tones and noise. The THD+N figures
+are the NORMAL filter's own; the quality setting is unchanged.
