@@ -51,7 +51,7 @@ pgo-gen)
 pgo-use)
 	export PGO_FROM=/work/n72-retro-build/pgo
 	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
-	for c in snes9x2005 fceumm; do
+	for c in ${PGO_CORES:-snes9x2005 fceumm}; do
 		[ -d $PGO_FROM/$c ] || { echo "no profile for $c"; continue; }
 		build gcc-o2-pgo $c "" "$PU"
 		build gcc-o3-builtin-pgo $c "$O3;$NB" "$PU"
