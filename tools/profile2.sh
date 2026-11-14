@@ -19,7 +19,7 @@ run() {	# name libdir [wrapper...]
 	name=$1 lib=$2; shift 2
 	echo 1 > $P
 	i0=$(irqs); t0=$(cut -d' ' -f1 /proc/uptime)
-	LD_LIBRARY_PATH=$lib:$R/lib RETROARCH_N72_TIMING=1 "$@" $R/bin/retroarch \
+	LD_LIBRARY_PATH=$R/lib:$lib RETROARCH_N72_TIMING=1 "$@" $R/bin/retroarch \
 		--config=$R/play.cfg --appendconfig=$R/logs/prof.cfg \
 		-L $R/cores/${core}_libretro.so --max-frames=$n "$rom" > $R/logs/p2-$name.log 2>&1
 	i1=$(irqs); t1=$(cut -d' ' -f1 /proc/uptime)
