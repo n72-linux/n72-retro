@@ -15,7 +15,7 @@ set -e
 ROOT=/work
 NR=$ROOT/n72-retro
 SRC=$ROOT/alpine-work/src/retro
-OUT=$ROOT/n72-retro-build
+OUT=${N72_OUT:-$ROOT/n72-retro-build}
 HOST=armv6-alpine-linux-musleabihf
 J=$(nproc)
 STEPS=${*:-"retroarch fceumm gambatte snes9x2005 picodrive gpsp pcsx_rearmed mame2003_plus overlays kit"}
@@ -52,7 +52,9 @@ ln -sf /usr/bin/arm-none-eabi-as /usr/local/bin/$HOST-as
 export CC=$HOST-gcc CXX=$HOST-g++ AR=$HOST-ar STRIP=$HOST-strip
 export PKG_CONFIG_SYSROOT_DIR=/sysroot
 export PKG_CONFIG_LIBDIR=/sysroot/usr/lib/pkgconfig:/sysroot/usr/share/pkgconfig
-OPT="-O2 -g"
+# (overridable, for build variants: N72_OPT, N72_OUT, and N72_SED, a sed
+# script applied to the core's makefiles after patching)
+OPT=${N72_OPT:-"-O2 -g"}
 
 # fetch (once) and copy the pinned tree into /build/<step>
 prepare() {
@@ -77,6 +79,11 @@ prepare() {
 		[ -f "$p" ] && patch -d /build/$step -p1 -s < $p
 	done
 	cd /build/$step
+	if [ -n "$N72_SED" ]; then
+		for mk in Makefile Makefile.libretro Makefile.common; do
+			[ -f $mk ] && sed -i "$N72_SED" $mk
+		done
+	fi
 }
 
 # install a core's .so (stripped) and its unstripped twin

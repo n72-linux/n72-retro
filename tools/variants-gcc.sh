@@ -1,0 +1,37 @@
+#!/bin/sh
+# gcc builds of cores (Alpine armhf's own gcc, run under qemu-arm in an
+# armhf root, as n72-alpine/aports/build-aport.sh does; run n72-binfmt first):
+#   docker run --rm --privileged --tmpfs /build:size=3g,exec \
+#       -v ~/n72-linux:/work n72-alpine sh n72-retro/tools/variants-gcc.sh
+# -> n72-retro-build/variants/gcc-o2/..., gcc-o3-builtin/... (cores/<core>_libretro.so)
+set -e
+SRC=/work/alpine-work/src/retro V=/work/n72-retro-build/variants R=/build/root
+n72-binfmt >/dev/null 2>&1 || true
+mkdir -p $R/etc/apk/keys
+cp /usr/share/apk/keys/armhf/*.pub $R/etc/apk/keys/
+printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.24/main > $R/etc/apk/repositories
+apk add -q -U --root $R --arch armhf --initdb --keys-dir $R/etc/apk/keys \
+	--cache-dir /work/alpine-work/apk-cache busybox musl-dev gcc make binutils
+gcc_ver=$(chroot $R gcc -dumpversion); echo "gcc $gcc_ver (armhf, $(chroot $R gcc -Q --help=target 2>/dev/null | grep -E '^ +-march=|^ +-mfpu=|^ +-mfloat-abi=' | tr -s ' ' | tr '\n' ' '))"
+TUNE="-mtune=arm1176jzf-s"
+build() {	# variant core makefile-sed extra-cflags
+	v=$1 c=$2 sedx=$3 cf=$4
+	case $c in
+	snes9x2005) repo=snes9x2005 mk=Makefile out=snes9x2005_libretro.so ;;
+	fceumm)     repo=libretro-fceumm mk=Makefile.libretro out=fceumm_libretro.so ;;
+	esac
+	rm -rf $R/src; cp -a $SRC/$repo $R/src
+	[ -n "$sedx" ] && sed -i "$sedx" $R/src/$mk
+	echo "##### $v $c"
+	chroot $R sh -c "cd /src && CFLAGS='-g $TUNE $cf' make -j4 -f $mk platform=unix CC=gcc" > /build/$v-$c.log 2>&1 ||
+		{ tail -5 /build/$v-$c.log; return 1; }
+	mkdir -p $V/$v/out/cores
+	cp $R/src/$out $V/$v/out/cores/
+	ls -l $V/$v/out/cores/$out
+}
+O3='s/-O2\([[:space:]]\|$\)/-O3\1/g'
+NB='s/-fno-builtin//g'
+for c in snes9x2005 fceumm; do
+	build gcc-o2 $c "" ""
+	build gcc-o3-builtin $c "$O3;$NB" ""
+done
