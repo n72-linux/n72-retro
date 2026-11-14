@@ -1,0 +1,87 @@
+From 92071258c039b3136a651158b17f5eb97161ac10 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 12:42:49 +0530
+Subject: [PATCH 8/8] udev: say why input init failed
+
+Every failure path of udev_input_init now logs its reason (udev_new,
+epoll, which enumeration, or no devices on a first start), instead of
+only "Cannot initialize input driver".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ input/drivers/udev_input.c | 20 ++++++++++----------
+ 1 file changed, 10 insertions(+), 10 deletions(-)
+
+diff --git a/input/drivers/udev_input.c b/input/drivers/udev_input.c
+index 70cb4c9..f652af7 100644
+--- a/input/drivers/udev_input.c
++++ b/input/drivers/udev_input.c
+@@ -4362,7 +4362,7 @@ static void *udev_input_init(const char *joypad_driver)
+ 
+    udev->udev = udev_new();
+    if (!udev->udev)
+-      goto error;
++      { RARCH_ERR("[udev] Input init: udev_new() failed.\n"); goto error; }
+ 
+    if ((udev->monitor = udev_monitor_new_from_netlink(udev->udev, "udev")))
+    {
+@@ -4372,7 +4372,7 @@ static void *udev_input_init(const char *joypad_driver)
+ 
+ #ifdef UDEV_XKB_HANDLING
+    if (init_xkb(-1, 0) == -1)
+-      goto error;
++      { RARCH_ERR("[udev] Input init: init_xkb() failed.\n"); goto error; }
+ 
+    video_context_driver_get_ident(&ctx_ident);
+ #ifdef HAVE_LAKKA
+@@ -4386,31 +4386,31 @@ static void *udev_input_init(const char *joypad_driver)
+ #if defined(HAVE_EPOLL)
+    fd = epoll_create(32);
+    if (fd < 0)
+-      goto error;
++      { RARCH_ERR("[udev] Input init: epoll_create() failed: %s.\n", strerror(errno)); goto error; }
+ #elif defined(HAVE_KQUEUE)
+    fd = kqueue();
+    if (fd == -1)
+-      goto error;
++      { RARCH_ERR("[udev] Input init: kqueue() failed: %s.\n", strerror(errno)); goto error; }
+ #endif
+ 
+    udev->fd  = fd;
+ 
+    if (!open_devices(udev, UDEV_INPUT_KEYBOARD, udev_handle_keyboard))
+-      goto error;
++      { RARCH_ERR("[udev] Input init: enumerating keyboards failed.\n"); goto error; }
+ 
+    if (!open_devices(udev, UDEV_INPUT_MOUSE, udev_handle_mouse))
+-      goto error;
++      { RARCH_ERR("[udev] Input init: enumerating mice failed.\n"); goto error; }
+ 
+    if (!open_devices(udev, UDEV_INPUT_TOUCHPAD, udev_handle_mouse))
+-      goto error;
++      { RARCH_ERR("[udev] Input init: enumerating touchpads failed.\n"); goto error; }
+ 
+ #ifdef UDEV_TOUCH_SUPPORT
+    if (!open_devices(udev, UDEV_INPUT_TOUCHSCREEN, udev_handle_touch))
+-      goto error;
++      { RARCH_ERR("[udev] Input init: enumerating touch screens failed.\n"); goto error; }
+ #else
+    /* touch screens as absolute pointers (as on hotplug, below) */
+    if (!open_devices(udev, UDEV_INPUT_TOUCHSCREEN, udev_handle_mouse))
+-      goto error;
++      { RARCH_ERR("[udev] Input init: enumerating touch screens failed.\n"); goto error; }
+ #endif
+ 
+    /* If using KMS and we forgot this,
+@@ -4434,7 +4434,7 @@ static void *udev_input_init(const char *joypad_driver)
+          strlcpy(settings->arrays.input_driver, "linuxraw",
+                  sizeof(settings->arrays.input_driver));
+          RARCH_WARN("[udev] First boot and without input devices, forcing fallback to linuxraw.\n");
+-         goto error;
++         { RARCH_ERR("[udev] Input init: no input devices on a first start (start screen): falling back to linuxraw.\n"); goto error; }
+       }
+ #endif
+    }
+-- 
+2.54.0 (Apple Git-157)
+

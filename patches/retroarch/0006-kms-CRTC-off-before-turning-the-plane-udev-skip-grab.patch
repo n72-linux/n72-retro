@@ -1,7 +1,7 @@
 From c5cef091944a19f3ea8c63e8d6767dfa2fdef7b2 Mon Sep 17 00:00:00 2001
 From: Kailash <kailash.sudhakar@gmail.com>
 Date: Sat, 14 Nov 2026 03:58:40 +0530
-Subject: [PATCH 6/7] kms: CRTC off before turning the plane; udev: skip
+Subject: [PATCH 6/8] kms: CRTC off before turning the plane; udev: skip
  grabbed pointers
 
 On the iPod the plane still showed the console's upright buffer, and a
