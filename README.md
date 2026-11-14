@@ -351,3 +351,19 @@ both cores. gambatte (µCity) with gcc -O2: 4.07 ms against clang -O2's
 
 Note: Docker here is colima, a 3.8 GB VM. Keep `--tmpfs /build` at about
 1 GB; a 3 GB tmpfs build crashed the VM on 2026-11-14.
+
+### On screen with the tuned cores (2026-11-14, kernel #39)
+
+Kit: gcc/PGO cores, `play.cfg` with sound to `n72out` (S16_LE, 44.1 kHz).
+Panel lit, ~58–60 frame interrupts/s, sound on, overlay on:
+
+| | before (clang, ALSA "default") | now |
+|---|---|---|
+| SNES (Gothicvania) | 24.0 ms (~41.6 fps) | 21.1 ms (~47.4 fps) |
+| NES (RoboRun) | 26.5 ms (~37.7 fps) | 22.8 ms (~43.9 fps) |
+| GBC (µCity) | – | 16.67 ms, locked 60 fps |
+
+gpsp and pcsx_rearmed are no faster with gcc (7.30/7.33 and 2.82/2.81 ms;
+their time goes to dynarec-generated code), so they stay on clang. What's
+left: SNES core 13.9 ms plus ~4 ms of audio and frontend outside video,
+plus 3.2 ms of video.
