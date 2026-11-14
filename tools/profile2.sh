@@ -23,7 +23,12 @@ run() {	# name libdir [wrapper...]
 	grep '^\[n72t\]' $R/logs/p2-$name.log | tail -2 | sed 's/, /\n    /g' |
 		grep -E 'period|upload|wait|video|core'
 }
-run sys /usr/lib
+# baseline: n72-gles before the retro-stream fixes (kept by the native
+# runner as /root/n72hle-test/libn72gles.so.1.prev); new: the system one
+mkdir -p $R/lib-prev
+ln -sf /root/n72hle-test/libn72gles.so.1.prev $R/lib-prev/libn72gles.so.1
+run old-n72gles $R/lib-prev
+run new-n72gles /usr/lib
 if command -v strace >/dev/null; then
 	echo "== system calls ($n frames)"
 	run strace /usr/lib strace -f -c -o $R/logs/p2-strace.txt
