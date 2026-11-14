@@ -76,6 +76,8 @@ release)
 	rel rel-fceumm fceumm "$O3;$NB" "$PU"
 	unset PGO_FROM
 	rel rel-gambatte gambatte "" "" ;;
+one)	# one CORE, gcc -O2, its log printed when it fails
+	shift; build gcc-o2 $1 "" "" || cat /build/gcc-o2-$1.log | grep -B3 -A8 -m3 -i error ;;
 others)
 	for c in gambatte gpsp pcsx_rearmed; do
 		build gcc-o2 $c "" "" || true
