@@ -19,7 +19,7 @@ PNGs, overlay .cfg) but not its menus.
 
 ## Build
 
-    docker run --rm --tmpfs /build:size=3g,exec -v ~/n72-linux:/work \
+    docker run --rm --tmpfs /build:size=1g,exec -v ~/n72-linux:/work \
         n72-alpine sh n72-retro/build.sh [STEP...]
 
 Steps: `retroarch`, `fceumm`, `gambatte`, `snes9x2005`, `picodrive`, `gpsp`,
@@ -325,3 +325,6 @@ PGO: the -O3 gcc build was trained with `pgotrain.sh` (2,400 frames each,
 the same games as the benchmark, so the gains may be flattered). The
 profiles are in `n72-retro-build/pgo`; `variants-gcc.sh pgo-use` builds
 gcc-o2-pgo and gcc-o3-builtin-pgo from them.
+
+Note: Docker here is colima, a 3.8 GB VM. Keep `--tmpfs /build` at about
+1 GB; a 3 GB tmpfs build crashed the VM on 2026-11-14.

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build variants of cores for speed comparison (in the n72-alpine container):
-#   docker run --rm --tmpfs /build:size=3g,exec -v ~/n72-linux:/work \
+#   docker run --rm --tmpfs /build:size=1g,exec -v ~/n72-linux:/work \
 #       n72-alpine sh n72-retro/tools/variants.sh [CORE...]
 # -> n72-retro-build/variants/<variant>/cores/<core>_libretro.so
 # Each variant changes the build only (flags), never the emulation.

@@ -2,7 +2,7 @@
 # Cross-build RetroArch and libretro cores for the iPod touch 2G (Alpine
 # armhf: ARMv6 ARM1176, VFPv2, hard float, musl) in the n72-alpine container,
 # with its clang wrapper and /sysroot. Run from the workspace:
-#   docker run --rm --tmpfs /build:size=3g,exec -v ~/n72-linux:/work \
+#   docker run --rm --tmpfs /build:size=1g,exec -v ~/n72-linux:/work \
 #       n72-alpine sh n72-retro/build.sh [STEP...]
 # STEP: retroarch, or a core name (fceumm gambatte snes9x2005 picodrive gpsp
 # pcsx_rearmed mame2003_plus), or kit (pack the results for the device);

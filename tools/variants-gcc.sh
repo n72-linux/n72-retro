@@ -1,7 +1,7 @@
 #!/bin/sh
 # gcc builds of cores (Alpine armhf's own gcc, run under qemu-arm in an
 # armhf root, as n72-alpine/aports/build-aport.sh does; run n72-binfmt first):
-#   docker run --rm --privileged --tmpfs /build:size=3g,exec \
+#   docker run --rm --privileged --tmpfs /build:size=1g,exec \
 #       -v ~/n72-linux:/work n72-alpine sh n72-retro/tools/variants-gcc.sh
 # -> n72-retro-build/variants/gcc-o2/..., gcc-o3-builtin/... (cores/<core>_libretro.so)
 set -e
