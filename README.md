@@ -265,3 +265,25 @@ still come on top (phase 1).
   again (RetroArch's udev input/joypad hotplug), and the source of the 13%
   kernel time. Next: find which RetroArch call re-enumerates per frame
   (udev joypad hotplug poll with libudev-zero), and fix it at the root.
+
+### Re-test, panel lit, merged n72-gles (2026-11-14)
+
+The "Cannot initialize input driver" failures came from the test script,
+not n72-gles. It put `/usr/lib` before `/root/retro/lib`, so RetroArch
+loaded eudev's `libudev.so.1`, which finds no devices without udevd. With
+the bundled libudev-zero first, and frame interrupts ~59/s throughout:
+
+| ms per frame | SNES | NES |
+|---|---|---|
+| frame period | 24.0 (~41.6 fps) | 26.5 (~37.7 fps) |
+| whole video step (upload 1.8–2.2) | 3.5 | 3.9 |
+| core + audio | 20.5 | 22.7 |
+
+(Old n72-gles, same conditions: SNES 46.5–47.8 ms per frame, video 27 ms.)
+
+There's no per-frame file waste. The `/sys` walks are start-up enumeration:
+libudev-zero walks `/sys/dev/char` (~600 entries, mostly legacy BSD ptys)
+about five times, several seconds of start-up. The video path is done; the
+cores (plus audio) are the whole limit now. Next: core build tuning (clang
+vs gcc, -O3, PGO, ARM1176 specifics), and the resampler's cost without
+lowering its quality.
