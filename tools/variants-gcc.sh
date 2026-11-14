@@ -11,23 +11,37 @@ mkdir -p $R/etc/apk/keys
 cp /usr/share/apk/keys/armhf/*.pub $R/etc/apk/keys/
 printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.24/main > $R/etc/apk/repositories
 apk add -q -U --root $R --arch armhf --initdb --keys-dir $R/etc/apk/keys \
-	--cache-dir /work/alpine-work/apk-cache busybox musl-dev gcc make binutils
+	--cache-dir /work/alpine-work/apk-cache busybox musl-dev gcc g++ make binutils
 gcc_ver=$(chroot $R gcc -dumpversion); echo "gcc $gcc_ver (armhf, $(chroot $R gcc -Q --help=target 2>/dev/null | grep -E '^ +-march=|^ +-mfpu=|^ +-mfloat-abi=' | tr -s ' ' | tr '\n' ' '))"
 TUNE="-mtune=arm1176jzf-s"
 build() {	# variant core makefile-sed extra-cflags
 	v=$1 c=$2 sedx=$3 cf=$4
+	args=
 	case $c in
-	snes9x2005) repo=snes9x2005 mk=Makefile out=snes9x2005_libretro.so ;;
-	fceumm)     repo=libretro-fceumm mk=Makefile.libretro out=fceumm_libretro.so ;;
+	snes9x2005) repo=snes9x2005 mk=Makefile ;;
+	fceumm)     repo=libretro-fceumm mk=Makefile.libretro ;;
+	gambatte)   repo=gambatte-libretro mk=Makefile.libretro ;;
+	gpsp)       repo=gpsp mk=Makefile args="CPU_ARCH=arm HAVE_DYNAREC=1" ;;
+	pcsx_rearmed) repo=pcsx_rearmed mk=Makefile.libretro \
+		args="ARCH=arm DYNAREC=ari64 HAVE_NEON=0 BUILTIN_GPU=unai" ;;
 	esac
+	out=${c}_libretro.so
 	rm -rf $R/src; cp -a $SRC/$repo $R/src
+	# our patches, as build.sh applies them (PIC fixes for musl)
+	for p in /work/n72-retro/patches/$c/*.patch; do
+		[ -f "$p" ] && patch -d $R/src -p1 -s < $p
+	done
 	# PGO_FROM: a training run's profiles (their paths: /src/...), put
 	# next to the objects where -fprofile-use looks for them
 	[ -n "$PGO_FROM" ] && cp -a $PGO_FROM/$c/src/. $R/src/
 	[ -n "$sedx" ] && sed -i "$sedx" $R/src/$mk
 	echo "##### $v $c"
-	chroot $R sh -c "cd /src && CFLAGS='-g $TUNE $cf' LDFLAGS='$cf' make -j4 -f $mk platform=unix CC=gcc" > /build/$v-$c.log 2>&1 ||
+	chroot $R sh -c "cd /src && CFLAGS='-g $TUNE $cf' LDFLAGS='$cf' make -j4 -f $mk platform=unix CC=gcc CXX=g++ $args" > /build/$v-$c.log 2>&1 ||
 		{ tail -5 /build/$v-$c.log; return 1; }
+	# musl cannot load text relocations or initial-exec TLS (see build.sh)
+	if readelf -d $R/src/$out | grep -q TEXTREL || readelf -r $R/src/$out | grep -q TLS_TPOFF; then
+		echo "$v $c: text relocations or initial-exec TLS, not used"; return 1
+	fi
 	mkdir -p $V/$v/out/cores
 	cp $R/src/$out $V/$v/out/cores/
 	ls -l $V/$v/out/cores/$out
@@ -43,6 +57,10 @@ variants)
 	for c in snes9x2005 fceumm; do
 		build gcc-o2 $c "" ""
 		build gcc-o3-builtin $c "$O3;$NB" ""
+	done ;;
+others)
+	for c in gambatte gpsp pcsx_rearmed; do
+		build gcc-o2 $c "" "" || true
 	done ;;
 pgo-gen)
 	for c in snes9x2005 fceumm; do
