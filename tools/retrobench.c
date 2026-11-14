@@ -27,6 +27,7 @@
 
 static const char *sysdir = "/root/retro/system", *savedir = "/tmp/retrobench";
 static unsigned long frames_seen, samples_seen;
+static FILE *audio_dump;	/* RETROBENCH_AUDIO=FILE: the core's samples, s16 stereo */
 
 static void log_cb(enum retro_log_level level, const char *fmt, ...)
 {
@@ -72,13 +73,17 @@ static void video_cb(const void *data, unsigned w, unsigned h, size_t pitch)
 
 static void audio_cb(int16_t l, int16_t r)
 {
-	(void)l; (void)r;
+	if (audio_dump) {
+		int16_t f[2] = { l, r };
+		fwrite(f, 4, 1, audio_dump);
+	}
 	samples_seen++;
 }
 
 static size_t audio_batch_cb(const int16_t *data, size_t frames)
 {
-	(void)data;
+	if (audio_dump)
+		fwrite(data, 4, frames, audio_dump);
 	samples_seen += frames;
 	return frames;
 }
@@ -177,6 +182,8 @@ int main(int argc, char **argv)
 	for (i = 0; i < warmup; i++)
 		retro_run();
 	frames_seen = samples_seen = 0;
+	if (getenv("RETROBENCH_AUDIO"))
+		audio_dump = fopen(getenv("RETROBENCH_AUDIO"), "wb");
 	w0 = secs(CLOCK_MONOTONIC);
 	c0 = secs(CLOCK_THREAD_CPUTIME_ID);
 	for (i = 0; i < frames; i++)

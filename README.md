@@ -390,3 +390,16 @@ A log sweep from 20 Hz to 15.5 kHz differs by at most 1 LSB between the
 paths, so there's no added aliasing or imaging. `tests/sinc_s16_test.c` gives
 the same 1 LSB over 882k samples of tones and noise. The THD+N figures
 are the NORMAL filter's own; the quality setting is unchanged.
+
+Against an ideal reference (`tests/sinc_s16_vs_ideal.c`: the same filter,
+from its own tables, in double precision and unquantized), SNR:
+
+| input | float path | 16-bit path |
+|---|---|---|
+| 1 kHz, -1 dBFS | 91.1 dB | 97.2 dB |
+| 10 kHz, -1 dBFS | 91.1 dB | 97.0 dB |
+| log sweep 20 Hz..15.5 kHz, -3 dBFS | 88.9 dB | 94.9 dB |
+| music (Gothicvania's SNES audio, 15 s, captured with retrobench `RETROBENCH_AUDIO`) | 82.1 dB | 88.1 dB |
+
+The 16-bit path is ~6 dB closer to ideal: RetroArch's float-to-16
+conversion truncates, a half-step bias, while this path rounds.
