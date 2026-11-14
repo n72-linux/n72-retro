@@ -403,3 +403,9 @@ from its own tables, in double precision and unquantized), SNR:
 
 The 16-bit path is ~6 dB closer to ideal: RetroArch's float-to-16
 conversion truncates, a half-step bias, while this path rounds.
+
+On the iPod (#46, panel lit, sound on): the log confirms the 16-bit path.
+The audio flush went 2.2 -> 1.75 ms per SNES frame; SNES 20.9 -> 20.7 ms
+per frame, NES 22.8 -> 22.5-23.1. The resampler was a smaller part of the
+flush than estimated. Patch 0011 times the driver's write alone, in wall
+and CPU time, to see whether the rest is ALSA (plug, dmix) work or blocking.

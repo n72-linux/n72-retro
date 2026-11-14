@@ -1,0 +1,116 @@
+From 4f3cc9e9f2a062a0f817c0b457355d59b3bae77b Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 20:57:33 +0530
+Subject: [PATCH 11/11] RETROARCH_N72_TIMING: the audio driver's write, wall
+ and CPU time
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ audio/audio_driver.c    | 20 +++++++++++++++-----
+ gfx/common/drm_common.c | 17 ++++++++++++++++-
+ gfx/common/drm_common.h |  6 +++++-
+ 3 files changed, 36 insertions(+), 7 deletions(-)
+
+diff --git a/audio/audio_driver.c b/audio/audio_driver.c
+index 58c103f..72c6840 100644
+--- a/audio/audio_driver.c
++++ b/audio/audio_driver.c
+@@ -453,7 +453,17 @@ static void audio_driver_flush_impl(audio_driver_state_t *audio_st,
+       const int16_t *data, size_t samples,
+       bool is_slowmotion, bool is_fastforward);
+ 
+-/* RETROARCH_N72_TIMING: the flush (resample, convert, write) timed */
++/* RETROARCH_N72_TIMING: the flush (resample, convert, write) timed, and
++ * the driver's write alone (wall and CPU: it may block for audio sync) */
++#if defined(HAVE_OPENGLES1) && defined(HAVE_KMS)
++#define N72T_WRITE(call) do { \
++   uint64_t w_ = n72t_on() ? n72t_now() : 0, c_ = w_ ? n72t_cpu_now() : 0; \
++   call; \
++   if (w_) { n72t_add(N72T_AUDIO_WRITE, w_); n72t_add_cpu(N72T_AUDIO_WRITE_CPU, c_); } \
++} while (0)
++#else
++#define N72T_WRITE(call) call
++#endif
+ static void audio_driver_flush(audio_driver_state_t *audio_st,
+       float slowmotion_ratio,
+       const int16_t *data, size_t samples,
+@@ -631,9 +641,9 @@ static void audio_driver_flush_impl(audio_driver_state_t *audio_st,
+       out_frames        = resampler_sinc_process_s16(audio_st->resampler_data,
+             data, samples >> 1, audio_st->output_samples_conv_buf,
+             src_data.ratio);
+-      audio_st->current_audio->write(audio_st->context_audio_data,
++      N72T_WRITE(audio_st->current_audio->write(audio_st->context_audio_data,
+             audio_st->output_samples_conv_buf,
+-            out_frames * 2 * sizeof(int16_t));
++            out_frames * 2 * sizeof(int16_t)));
+       return;
+    }
+ 
+@@ -678,8 +688,8 @@ static void audio_driver_flush_impl(audio_driver_state_t *audio_st,
+          output_frames       *= sizeof(int16_t);  /* Unit: bytes */
+       }
+ 
+-      audio_st->current_audio->write(audio_st->context_audio_data,
+-            output_data, output_frames * 2);
++      N72T_WRITE(audio_st->current_audio->write(audio_st->context_audio_data,
++            output_data, output_frames * 2));
+    }
+ }
+ 
+diff --git a/gfx/common/drm_common.c b/gfx/common/drm_common.c
+index 4246f78..203d71f 100644
+--- a/gfx/common/drm_common.c
++++ b/gfx/common/drm_common.c
+@@ -338,6 +338,21 @@ uint64_t n72t_now(void)
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+ }
+ 
++uint64_t n72t_cpu_now(void)
++{
++   struct timespec ts;
++   clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
++   return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
++}
++
++void n72t_add_cpu(int stage, uint64_t since)
++{
++   uint64_t d = n72t_cpu_now() - since;
++   n72t_sum[stage] += d;
++   if (d > n72t_max[stage])
++      n72t_max[stage] = d;
++}
++
+ void n72t_add(int stage, uint64_t since)
+ {
+    uint64_t d = n72t_now() - since;
+@@ -350,7 +365,7 @@ void n72t_frame_end(void)
+ {
+    static const char *names[N72T_COUNT] = {
+       "upload", "draw", "eglswap", "wait-prev-flip", "wait-no-buffer", "video",
+-      "core-run (incl. audio)", "audio-flush" };
++      "core-run (incl. audio)", "audio-flush", "audio-write", "audio-write-cpu" };
+    uint64_t now = n72t_now();
+    unsigned i;
+ 
+diff --git a/gfx/common/drm_common.h b/gfx/common/drm_common.h
+index 6ef6d04..806ac0f 100644
+--- a/gfx/common/drm_common.h
++++ b/gfx/common/drm_common.h
+@@ -73,9 +73,13 @@ enum rotation drm_set_plane_rotation(int fd, uint32_t crtc_id,
+  * no free buffer), N72T_FRAME (the whole video_frame); n72t_frame_end()
+  * also takes the time between frames, whose rest is the core and audio. */
+ enum { N72T_UPLOAD, N72T_DRAW, N72T_EGLSWAP, N72T_WAIT1, N72T_WAIT2,
+-   N72T_FRAME, N72T_CORE, N72T_AUDIO, N72T_COUNT };
++   N72T_FRAME, N72T_CORE, N72T_AUDIO, N72T_AUDIO_WRITE, N72T_AUDIO_WRITE_CPU,
++   N72T_COUNT };
+ bool n72t_on(void);
+ uint64_t n72t_now(void);
++/* this thread's CPU time, for stages that may block (with n72t_add_cpu) */
++uint64_t n72t_cpu_now(void);
++void n72t_add_cpu(int stage, uint64_t since);
+ void n72t_add(int stage, uint64_t since);
+ void n72t_frame_end(void);
+ 
+-- 
+2.54.0 (Apple Git-157)
+

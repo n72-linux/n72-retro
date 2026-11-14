@@ -1,7 +1,7 @@
 From 92071258c039b3136a651158b17f5eb97161ac10 Mon Sep 17 00:00:00 2001
 From: Kailash <kailash.sudhakar@gmail.com>
 Date: Sat, 14 Nov 2026 12:42:49 +0530
-Subject: [PATCH 08/10] udev: say why input init failed
+Subject: [PATCH 08/11] udev: say why input init failed
 
 Every failure path of udev_input_init now logs its reason (udev_new,
 epoll, which enumeration, or no devices on a first start), instead of
