@@ -1,0 +1,37 @@
+From 80edefb4e9177421a6178af4904f5289d8f6799d Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 22:11:41 +0530
+Subject: [PATCH 12/12] command: GET_STATUS without a core .info file no longer
+ crashes
+
+core_info_get_current_core gives a core_info even when the core has no
+.info file, with system_id NULL; strlcpy from it crashed RetroArch at the
+first GET_STATUS on the command port. Use the core's library name then.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ command.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/command.c b/command.c
+index 791d510..bec0722 100644
+--- a/command.c
++++ b/command.c
+@@ -1051,10 +1051,12 @@ bool command_get_status(command_t *cmd, const char* arg)
+       else
+          _len += strlcpy(reply + _len, "PLAYING", sizeof(reply) - _len);
+       _len    += strlcpy(reply + _len, " ", sizeof(reply) - _len);
+-      if (core_info)
++      /* (a core without a .info file has a core_info whose system_id is
++       * NULL: the core's own name then) */
++      if (core_info && core_info->system_id)
+          _len += strlcpy(reply + _len, core_info->system_id,
+                sizeof(reply) - _len);
+-      else
++      else if (runloop_st->system.info.library_name)
+          _len += strlcpy(reply + _len, runloop_st->system.info.library_name,
+                sizeof(reply) - _len);
+       _len    += strlcpy(reply + _len, ",", sizeof(reply) - _len);
+-- 
+2.54.0 (Apple Git-157)
+

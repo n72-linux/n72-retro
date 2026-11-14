@@ -1,7 +1,7 @@
 From 85351d6df93d3b5d0507e99bd6fde1aa7b784758 Mon Sep 17 00:00:00 2001
 From: Kailash <kailash.sudhakar@gmail.com>
 Date: Sat, 14 Nov 2026 03:10:21 +0530
-Subject: [PATCH 05/11] kms: RETROARCH_DRM_DRIVER picks the DRM device by
+Subject: [PATCH 05/12] kms: RETROARCH_DRM_DRIVER picks the DRM device by
  driver name
 
 Card numbers are not stable across kernels; with several KMS devices

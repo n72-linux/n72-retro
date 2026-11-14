@@ -272,6 +272,11 @@ only what this device needs (`/run/n72-retro.cfg`): gl1 on kms, the
 screen side, udev input, ALSA `n72out`, RGUI, the command port, and the
 system's overlay.
 
+Patch 0012: RetroArch crashed at the first GET_STATUS on the command port.
+Without core `.info` files a core_info exists with `system_id` NULL, and
+strlcpy read from it. Under qemu now: GET_STATUS replies, MENU_TOGGLE works,
+and QUIT exits cleanly (exit 0; `quit_press_twice` off).
+
 ## Measuring (phase 0)
 
 On the device: `/root/retro/corebench.sh CORE ROM [FRAMES]` prints wall and

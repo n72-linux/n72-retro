@@ -1,7 +1,7 @@
 From 8e08b75542b92cd20159a427dc3cc3f233d11fb6 Mon Sep 17 00:00:00 2001
 From: Kailash <kailash.sudhakar@gmail.com>
 Date: Sat, 14 Nov 2026 20:45:28 +0530
-Subject: [PATCH 10/11] audio: a 16-bit integer path through the sinc resampler
+Subject: [PATCH 10/12] audio: a 16-bit integer path through the sinc resampler
 
 When nothing needs floats (16-bit output, unity gain, no DSP filter, no
 mixer), the core's samples go through the same Kaiser sinc filter in

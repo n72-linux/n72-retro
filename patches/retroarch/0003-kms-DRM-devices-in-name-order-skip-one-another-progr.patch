@@ -1,7 +1,7 @@
 From 91760e497a6fa04b879b2b0650d43280624163b8 Mon Sep 17 00:00:00 2001
 From: Kailash <kailash.sudhakar@gmail.com>
 Date: Sat, 14 Nov 2026 02:59:40 +0530
-Subject: [PATCH 03/11] kms: DRM devices in name order; skip one another
+Subject: [PATCH 03/12] kms: DRM devices in name order; skip one another
  program drives
 
 dir_list_new gives /dev/dri in directory order, so with several KMS

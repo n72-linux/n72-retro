@@ -1,7 +1,7 @@
 From 4f3cc9e9f2a062a0f817c0b457355d59b3bae77b Mon Sep 17 00:00:00 2001
 From: Kailash <kailash.sudhakar@gmail.com>
 Date: Sat, 14 Nov 2026 20:57:33 +0530
-Subject: [PATCH 11/11] RETROARCH_N72_TIMING: the audio driver's write, wall
+Subject: [PATCH 11/12] RETROARCH_N72_TIMING: the audio driver's write, wall
  and CPU time
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
