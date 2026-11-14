@@ -296,3 +296,32 @@ kit on the Mac, and never let one contain `./` or `./root/`. Unpacked as
 root at `/`, such entries give `/` and `/root` the archive's owner and
 modes. On 2026-11-14 a Mac-made kit (uid 501) did exactly that, and
 Dropbear refused every key until `/root` was root-owned again.
+
+## Core build tuning (2026-11-14, kernel #39)
+
+`retrobench` (`tools/retrobench.c`) runs a core alone, with video
+reported enabled so it renders every frame; picture and sound go nowhere.
+`tools/variants.sh` (clang) and `tools/variants-gcc.sh` (Alpine armhf
+gcc 15.2 in a chroot under qemu, `-mtune=arm1176jzf-s`) build variants
+that differ only in flags; `build.sh vkit` packs them, and
+`variantbench.sh` runs them (1,200 frames after 300 of warm-up; CPU ms per
+frame):
+
+| variant | snes9x2005 (Gothicvania) | fceumm (RoboRun) |
+|---|---|---|
+| base: clang -O2 | 16.7 | 18.1 |
+| clang -O2, no -fno-builtin | 16.8 | 18.1 |
+| clang -O3 | 15.1 | 23.3 |
+| clang -O3, builtins | 16.1 | 19.4 |
+| clang -O3, builtins, aligned word access | 15.3 | |
+| gcc -O2 | 14.8 | 16.6 |
+| gcc -O3, builtins | 15.2 | 20.7 |
+
+gcc -O2 is fastest for both (SNES −11%, NES −8%). -O3 makes fceumm much
+slower, probably because the bigger code no longer fits the ARM1176's
+16 KB instruction cache. Dropping `-fno-builtin` doesn't help.
+
+PGO: the -O3 gcc build was trained with `pgotrain.sh` (2,400 frames each,
+the same games as the benchmark, so the gains may be flattered). The
+profiles are in `n72-retro-build/pgo`; `variants-gcc.sh pgo-use` builds
+gcc-o2-pgo and gcc-o3-builtin-pgo from them.

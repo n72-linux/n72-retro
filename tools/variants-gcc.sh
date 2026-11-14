@@ -21,6 +21,9 @@ build() {	# variant core makefile-sed extra-cflags
 	fceumm)     repo=libretro-fceumm mk=Makefile.libretro out=fceumm_libretro.so ;;
 	esac
 	rm -rf $R/src; cp -a $SRC/$repo $R/src
+	# PGO_FROM: a training run's profiles (their paths: /src/...), put
+	# next to the objects where -fprofile-use looks for them
+	[ -n "$PGO_FROM" ] && cp -a $PGO_FROM/$c/src/. $R/src/
 	[ -n "$sedx" ] && sed -i "$sedx" $R/src/$mk
 	echo "##### $v $c"
 	chroot $R sh -c "cd /src && CFLAGS='-g $TUNE $cf' LDFLAGS='$cf' make -j4 -f $mk platform=unix CC=gcc" > /build/$v-$c.log 2>&1 ||
@@ -46,10 +49,11 @@ pgo-gen)
 		build gcc-o3-builtin-pgogen $c "$O3;$NB" "-fprofile-generate -fprofile-update=single"
 	done ;;
 pgo-use)
+	export PGO_FROM=/work/n72-retro-build/pgo
+	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
 	for c in snes9x2005 fceumm; do
-		P=/work/n72-retro-build/pgo/$c
-		[ -d $P ] || { echo "no profile for $c in $P"; continue; }
-		rm -rf $R/pgo; mkdir -p $R/pgo; cp -a $P/. $R/pgo/
-		build gcc-o3-builtin-pgo $c "$O3;$NB" "-fprofile-use -fprofile-dir=/pgo -fprofile-partial-training -Wno-missing-profile"
+		[ -d $PGO_FROM/$c ] || { echo "no profile for $c"; continue; }
+		build gcc-o2-pgo $c "" "$PU"
+		build gcc-o3-builtin-pgo $c "$O3;$NB" "$PU"
 	done ;;
 esac
