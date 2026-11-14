@@ -243,7 +243,7 @@ for s in $STEPS; do
 		cp -a /sysroot/usr/lib/libudev.so.1* $K/lib/
 		ls $K/lib
 		cp $NR/tools/bench.cfg $NR/tools/corebench.sh $NR/tools/play.cfg $NR/tools/play.sh \
-			$NR/tools/n72-retro-launch $NR/tools/benchall.sh $NR/tools/quiet.sh $NR/tools/fpsbench.sh $K/
+			$NR/tools/n72-retro-launch $NR/tools/defaults.cfg $NR/tools/benchall.sh $NR/tools/quiet.sh $NR/tools/fpsbench.sh $K/
 		# only retro/... and root-owned: extract with tar xzf ... -C /root.
 		# Never "./" or "./root" entries: extracting those as root would
 		# give / and /root this archive's owner and modes (a Mac-made one

@@ -5,8 +5,9 @@
 #   n72-retro-launch [--rot 90|270] [--core NAME] ROM
 # --rot is n72-ui's turn (LVGL's 90/270, the same as DRM's on both display
 # layers): 90 -> screen_orientation 1, 270 -> 3. Default 90.
-# Settings: /root/retro/play.cfg, then this launch's /run/n72-retro.cfg
-# (--appendconfig, so it wins).
+# Settings: the user's /root/.config/retroarch/retroarch.cfg (seeded from
+# defaults.cfg, changed in RetroArch's menu), then this launch's
+# /run/n72-retro.cfg (--appendconfig, so it wins) for what is fixed here.
 R=/root/retro
 # RetroArch's own libraries (libudev-zero) and display layer 0 by its
 # DRM driver's name (card numbers change between kernels)
@@ -79,9 +80,24 @@ else
 fi
 
 mkdir -p $R/system $R/saves $R/states $R/logs
+# the user's settings: seeded once from defaults.cfg, then RetroArch's menu
+# owns them (saved on exit)
+CFG=/root/.config/retroarch/retroarch.cfg
+mkdir -p /root/.config/retroarch
+[ -f $CFG ] || cp $R/defaults.cfg $CFG
+# what must be so on this device, whatever the menu says
 cat > /run/n72-retro.cfg <<EOF
+video_driver = "gl1"
+video_context_driver = "kms"
+video_fullscreen = "true"
 screen_orientation = "$orient"
+input_driver = "udev"
+input_joypad_driver = "udev"
+audio_driver = "alsa"
+audio_device = "n72out"
+menu_driver = "rgui"
+network_cmd_enable = "true"
 input_overlay = "$overlay"
 EOF
-exec $R/bin/retroarch --config=$R/play.cfg --appendconfig=/run/n72-retro.cfg \
+exec $R/bin/retroarch --config=$CFG --appendconfig=/run/n72-retro.cfg \
 	-L "$R/cores/${core}_libretro.so" "$rom"
