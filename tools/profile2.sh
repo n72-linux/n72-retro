@@ -10,6 +10,10 @@ export RETROARCH_DRM_DRIVER=n72-clcd LD_LIBRARY_PATH=$R/lib
 core=$1 rom=$2 n=${3:-600}
 printf 'screen_orientation = "1"\ninput_overlay = "%s"\n' \
 	$R/overlays/n72-violet-dark/retropad.cfg > $R/logs/prof.cfg
+# layer 0 must be free: another program holding DRM master there (NetSurf,
+# n72-player, an app) makes every run fail at video init
+busy=$(awk 'NR > 1 && $4 == "y" { print $1 "(" $2 ")" }' /sys/kernel/debug/dri/0/clients 2>/dev/null)
+[ -n "$busy" ] && { echo "profile2.sh: layer 0 is in use by $busy; not running"; exit 1; }
 irqs() { awk '/n72-clcd/ { print $2 }' /proc/interrupts; }
 run() {	# name libdir [wrapper...]
 	name=$1 lib=$2; shift 2
