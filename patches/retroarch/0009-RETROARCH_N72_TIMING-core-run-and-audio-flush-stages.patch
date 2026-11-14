@@ -1,0 +1,122 @@
+From 38349f91be9976c0d48de77a55b0481240862a1a Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 20:20:49 +0530
+Subject: [PATCH 09/10] RETROARCH_N72_TIMING: core run and audio flush stages
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ audio/audio_driver.c    | 25 +++++++++++++++++++++++++
+ gfx/common/drm_common.c |  3 ++-
+ gfx/common/drm_common.h |  2 +-
+ runloop.c               | 12 ++++++++++++
+ 4 files changed, 40 insertions(+), 2 deletions(-)
+
+diff --git a/audio/audio_driver.c b/audio/audio_driver.c
+index a4a28cf..97f38ec 100644
+--- a/audio/audio_driver.c
++++ b/audio/audio_driver.c
+@@ -68,6 +68,9 @@
+ #include "../tasks/task_content.h"
+ #include "../runloop.h"
+ #include "../verbosity.h"
++#if defined(HAVE_OPENGLES1) && defined(HAVE_KMS)
++#include "../gfx/common/drm_common.h"   /* RETROARCH_N72_TIMING */
++#endif
+ 
+ #define AUDIO_CHUNK_SIZE_BLOCKING      512
+ 
+@@ -445,10 +448,32 @@ bool audio_driver_find_driver(const char *audio_drv,
+  * @param is_slowmotion True if the core is currently running in slow motion.
+  * @param is_fastmotion True if the core is currently running in fast-forward.
+  **/
++static void audio_driver_flush_impl(audio_driver_state_t *audio_st,
++      float slowmotion_ratio,
++      const int16_t *data, size_t samples,
++      bool is_slowmotion, bool is_fastforward);
++
++/* RETROARCH_N72_TIMING: the flush (resample, convert, write) timed */
+ static void audio_driver_flush(audio_driver_state_t *audio_st,
+       float slowmotion_ratio,
+       const int16_t *data, size_t samples,
+       bool is_slowmotion, bool is_fastforward)
++{
++#if defined(HAVE_OPENGLES1) && defined(HAVE_KMS)
++   uint64_t t = n72t_on() ? n72t_now() : 0;
++#endif
++   audio_driver_flush_impl(audio_st, slowmotion_ratio, data, samples,
++         is_slowmotion, is_fastforward);
++#if defined(HAVE_OPENGLES1) && defined(HAVE_KMS)
++   if (t)
++      n72t_add(N72T_AUDIO, t);
++#endif
++}
++
++static void audio_driver_flush_impl(audio_driver_state_t *audio_st,
++      float slowmotion_ratio,
++      const int16_t *data, size_t samples,
++      bool is_slowmotion, bool is_fastforward)
+ {
+    struct resampler_data src_data;
+    float audio_volume_gain           =
+diff --git a/gfx/common/drm_common.c b/gfx/common/drm_common.c
+index a28bf0e..4246f78 100644
+--- a/gfx/common/drm_common.c
++++ b/gfx/common/drm_common.c
+@@ -349,7 +349,8 @@ void n72t_add(int stage, uint64_t since)
+ void n72t_frame_end(void)
+ {
+    static const char *names[N72T_COUNT] = {
+-      "upload", "draw", "eglswap", "wait-prev-flip", "wait-no-buffer", "video" };
++      "upload", "draw", "eglswap", "wait-prev-flip", "wait-no-buffer", "video",
++      "core-run (incl. audio)", "audio-flush" };
+    uint64_t now = n72t_now();
+    unsigned i;
+ 
+diff --git a/gfx/common/drm_common.h b/gfx/common/drm_common.h
+index 3279e91..6ef6d04 100644
+--- a/gfx/common/drm_common.h
++++ b/gfx/common/drm_common.h
+@@ -73,7 +73,7 @@ enum rotation drm_set_plane_rotation(int fd, uint32_t crtc_id,
+  * no free buffer), N72T_FRAME (the whole video_frame); n72t_frame_end()
+  * also takes the time between frames, whose rest is the core and audio. */
+ enum { N72T_UPLOAD, N72T_DRAW, N72T_EGLSWAP, N72T_WAIT1, N72T_WAIT2,
+-   N72T_FRAME, N72T_COUNT };
++   N72T_FRAME, N72T_CORE, N72T_AUDIO, N72T_COUNT };
+ bool n72t_on(void);
+ uint64_t n72t_now(void);
+ void n72t_add(int stage, uint64_t since);
+diff --git a/runloop.c b/runloop.c
+index 679517b..6b76057 100644
+--- a/runloop.c
++++ b/runloop.c
+@@ -109,6 +109,9 @@
+ #include "config.def.h"
+ 
+ #include "runtime_file.h"
++#if defined(HAVE_OPENGLES1) && defined(HAVE_KMS)
++#include "gfx/common/drm_common.h"   /* RETROARCH_N72_TIMING */
++#endif
+ #include "runloop.h"
+ #include "camera/camera_driver.h"
+ #include "location_driver.h"
+@@ -7401,8 +7404,17 @@ int runloop_iterate(void)
+       else if (runloop_st->preempt_data)
+          preempt_run(runloop_st->preempt_data, runloop_st);
+       else
++#endif
++      {
++#if defined(HAVE_OPENGLES1) && defined(HAVE_KMS)
++         uint64_t n72t_t = n72t_on() ? n72t_now() : 0;
+ #endif
+          core_run();
++#if defined(HAVE_OPENGLES1) && defined(HAVE_KMS)
++         if (n72t_t)
++            n72t_add(N72T_CORE, n72t_t);
++#endif
++      }
+    }
+ 
+    /* Increment runtime tick counter after each call to
+-- 
+2.54.0 (Apple Git-157)
+

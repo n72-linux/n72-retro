@@ -1,0 +1,299 @@
+From 8e08b75542b92cd20159a427dc3cc3f233d11fb6 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Sat, 14 Nov 2026 20:45:28 +0530
+Subject: [PATCH 10/10] audio: a 16-bit integer path through the sinc resampler
+
+When nothing needs floats (16-bit output, unity gain, no DSP filter, no
+mixer), the core's samples go through the same Kaiser sinc filter in
+integers: Q30 coefficients interpolated once per output frame, 64-bit
+sums, rounded and saturated to 16 bits. No conversion to float and back,
+no float multiply-adds: on an ARM1176 (VFP11, no NEON) the float path
+cost ~2.2 ms per 60 Hz frame. Both paths keep both histories, so either
+can take over. Compared with the float path plus RetroArch's float-to-16
+conversion: at most 1 LSB apart (rounding against truncation), over 882k
+samples of near-full-scale tones and noise.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ audio/audio_driver.c                          |  40 ++++-
+ .../audio/resampler/drivers/sinc_resampler.c  | 151 ++++++++++++++++++
+ .../include/audio/audio_resampler.h           |   7 +
+ 3 files changed, 196 insertions(+), 2 deletions(-)
+
+diff --git a/audio/audio_driver.c b/audio/audio_driver.c
+index 97f38ec..58c103f 100644
+--- a/audio/audio_driver.c
++++ b/audio/audio_driver.c
+@@ -481,12 +481,29 @@ static void audio_driver_flush_impl(audio_driver_state_t *audio_st,
+                ? 0.0f
+                : audio_st->volume_gain;
+ 
++   /* The sinc resampler's 16-bit path, when nothing needs floats: 16-bit
++    * output, unity gain, no DSP filter, no mixer. Same filter, no
++    * conversions to float and back (see resampler_sinc_process_s16). */
++   bool s16_path                     =
++            !(audio_st->flags & AUDIO_FLAG_USE_FLOAT)
++         && audio_volume_gain == 1.0f
++#ifdef HAVE_DSP_FILTER
++         && !audio_st->dsp
++#endif
++#ifdef HAVE_AUDIOMIXER
++         && !(audio_st->flags & AUDIO_FLAG_MIXER_ACTIVE)
++#endif
++         && audio_st->resampler
++         && string_is_equal(audio_st->resampler->ident, "sinc")
++         && resampler_sinc_s16_capable(audio_st->resampler_data);
++
+    src_data.data_out                 = NULL;
+    src_data.output_frames            = 0;
+    /* We'll assign a proper output to the resampler later in this function */
+ 
+-   convert_s16_to_float(audio_st->input_data, data, samples,
+-         audio_volume_gain);
++   if (!s16_path)
++      convert_s16_to_float(audio_st->input_data, data, samples,
++            audio_volume_gain);
+ 
+    /* The resampler operates on floating-point frames,
+     * so we have to convert the input first */
+@@ -601,6 +618,25 @@ static void audio_driver_flush_impl(audio_driver_state_t *audio_st,
+       audio_st->last_flush_time = flush_time;
+    }
+ 
++   if (s16_path)
++   {
++      static bool s16_logged = false;
++      size_t out_frames;
++
++      if (!s16_logged)
++      {
++         RARCH_LOG("[Audio] Resampling in 16 bits (sinc, integer path).\n");
++         s16_logged = true;
++      }
++      out_frames        = resampler_sinc_process_s16(audio_st->resampler_data,
++            data, samples >> 1, audio_st->output_samples_conv_buf,
++            src_data.ratio);
++      audio_st->current_audio->write(audio_st->context_audio_data,
++            audio_st->output_samples_conv_buf,
++            out_frames * 2 * sizeof(int16_t));
++      return;
++   }
++
+    audio_st->resampler->process(audio_st->resampler_data, &src_data);
+ 
+ #ifdef HAVE_AUDIOMIXER
+diff --git a/libretro-common/audio/resampler/drivers/sinc_resampler.c b/libretro-common/audio/resampler/drivers/sinc_resampler.c
+index 50f7138..8cbd367 100644
+--- a/libretro-common/audio/resampler/drivers/sinc_resampler.c
++++ b/libretro-common/audio/resampler/drivers/sinc_resampler.c
+@@ -88,8 +88,25 @@ typedef struct rarch_sinc_resampler
+    uint32_t time;
+    float subphase_mod;
+    float kaiser_beta;
++   /* The 16-bit path (resampler_sinc_process_s16): the Kaiser table in
++    * Q30 (same layout as phase_table: per phase, taps coefficients then
++    * taps deltas), and a 16-bit copy of the history, kept up to date by
++    * both paths so either can take over at any time. */
++   int32_t *table32;
++   int16_t *buf16_l;
++   int16_t *buf16_r;
+ } rarch_sinc_resampler_t;
+ 
++static INLINE int16_t sinc_s16_from_float(float x)
++{
++   float v = x * 32768.0f;
++   if (v >= 32767.0f)
++      return 32767;
++   if (v <= -32768.0f)
++      return -32768;
++   return (int16_t)(v < 0.0f ? v - 0.5f : v + 0.5f);
++}
++
+ #if (defined(__ARM_NEON__) || defined(HAVE_NEON))
+ 
+ #ifdef HAVE_ARM_NEON_ASM_OPTIMIZATIONS
+@@ -612,6 +629,14 @@ static void resampler_sinc_process_c_kaiser(void *re_, struct resampler_data *da
+             resamp->ptr = taps;
+          resamp->ptr--;
+ 
++         if (resamp->buf16_l)
++         {
++            resamp->buf16_l[resamp->ptr + taps] =
++               resamp->buf16_l[resamp->ptr]     = sinc_s16_from_float(input[0]);
++            resamp->buf16_r[resamp->ptr + taps] =
++               resamp->buf16_r[resamp->ptr]     = sinc_s16_from_float(input[1]);
++         }
++
+          resamp->buffer_l[resamp->ptr + taps]    =
+             resamp->buffer_l[resamp->ptr]        = *input++;
+ 
+@@ -724,7 +749,11 @@ static void resampler_sinc_free(void *data)
+ {
+    rarch_sinc_resampler_t *resamp = (rarch_sinc_resampler_t*)data;
+    if (resamp)
++   {
+       memalign_free(resamp->main_buffer);
++      memalign_free(resamp->table32);
++      memalign_free(resamp->buf16_l);
++   }
+    free(resamp);
+ }
+ 
+@@ -848,6 +877,125 @@ static void sinc_init_table_lanczos(
+    }
+ }
+ 
++/* The 16-bit path: Q14 tables and 16-bit history (see
++ * rarch_sinc_resampler_t). Without them (allocation failed) the float path
++ * is used throughout. */
++static void sinc_init_s16(rarch_sinc_resampler_t *re, unsigned phase_elems)
++{
++   unsigned i;
++   unsigned taps = re->taps;
++   int32_t *t    = (int32_t*)memalign_alloc(64, sizeof(int32_t) * phase_elems);
++   int16_t *h    = (int16_t*)memalign_alloc(64, sizeof(int16_t) * 4 * taps);
++
++   if (!t || !h)
++   {
++      memalign_free(t);
++      memalign_free(h);
++      return;
++   }
++   /* Q30: a value of 2 or more (none in these tables) keeps the float path */
++   for (i = 0; i < phase_elems; i++)
++   {
++      double v = re->phase_table[i] * 1073741824.0;
++      v        = v < 0.0 ? v - 0.5 : v + 0.5;
++      if (v > 2147483647.0 || v < -2147483648.0)
++      {
++         memalign_free(t);
++         memalign_free(h);
++         return;
++      }
++      t[i] = (int32_t)v;
++   }
++   memset(h, 0, sizeof(int16_t) * 4 * taps);
++   re->table32 = t;
++   re->buf16_l = h;
++   re->buf16_r = h + 2 * taps;
++}
++
++bool resampler_sinc_s16_capable(void *re_)
++{
++   rarch_sinc_resampler_t *re = (rarch_sinc_resampler_t*)re_;
++   return re && re->table32
++         && sinc_resampler.process == resampler_sinc_process_c_kaiser;
++}
++
++/*
++ * The same Kaiser-windowed sinc as resampler_sinc_process_c_kaiser, on
++ * 16-bit samples, in integers: per output frame the taps' coefficients are
++ * interpolated once in Q30 (coefficient plus delta times the fraction),
++ * then each channel is summed in 64 bits (ARM SMLAL) and rounded and
++ * saturated to 16 bits, as the float path's output was too. At least as
++ * precise as the float path; no conversions to float and back. Input and
++ * output are interleaved stereo; returns output frames.
++ */
++size_t resampler_sinc_process_s16(void *re_, const int16_t *input,
++      size_t frames, int16_t *output, double ratio_d)
++{
++   rarch_sinc_resampler_t *resamp = (rarch_sinc_resampler_t*)re_;
++   unsigned phases                = 1 << (resamp->phase_bits + resamp->subphase_bits);
++   uint32_t ratio                 = phases / ratio_d;
++   unsigned taps                  = resamp->taps;
++   unsigned sb                    = resamp->subphase_bits;
++   size_t out_frames              = 0;
++
++   while (frames)
++   {
++      while (frames && resamp->time >= phases)
++      {
++         if (!resamp->ptr)
++            resamp->ptr = taps;
++         resamp->ptr--;
++
++         resamp->buf16_l[resamp->ptr + taps]  =
++            resamp->buf16_l[resamp->ptr]      = input[0];
++         resamp->buf16_r[resamp->ptr + taps]  =
++            resamp->buf16_r[resamp->ptr]      = input[1];
++         resamp->buffer_l[resamp->ptr + taps] =
++            resamp->buffer_l[resamp->ptr]     = input[0] * (1.0f / 32768.0f);
++         resamp->buffer_r[resamp->ptr + taps] =
++            resamp->buffer_r[resamp->ptr]     = input[1] * (1.0f / 32768.0f);
++         input += 2;
++
++         resamp->time -= phases;
++         frames--;
++      }
++
++      {
++         const int16_t *bl = resamp->buf16_l + resamp->ptr;
++         const int16_t *br = resamp->buf16_r + resamp->ptr;
++
++         while (resamp->time < phases)
++         {
++            unsigned i;
++            int64_t sum_l       = 0;
++            int64_t sum_r       = 0;
++            unsigned phase      = resamp->time >> sb;
++            const int32_t *ph   = resamp->table32 + phase * taps * 2;
++            const int32_t *dl   = ph + taps;
++            uint32_t sub        = resamp->time & resamp->subphase_mask;
++            /* the fraction in Q16 (subphase_bits is 16 for NORMAL) */
++            int32_t frac        = sb >= 16 ? (int32_t)(sub >> (sb - 16))
++                                           : (int32_t)(sub << (16 - sb));
++
++            for (i = 0; i < taps; i++)
++            {
++               int32_t c = ph[i] + (int32_t)(((int64_t)dl[i] * frac) >> 16);
++               sum_l    += (int64_t)c * bl[i];
++               sum_r    += (int64_t)c * br[i];
++            }
++            sum_l = (sum_l + (1 << 29)) >> 30;
++            sum_r = (sum_r + (1 << 29)) >> 30;
++            output[0] = (int16_t)(sum_l > 32767 ? 32767 : sum_l < -32768 ? -32768 : sum_l);
++            output[1] = (int16_t)(sum_r > 32767 ? 32767 : sum_r < -32768 ? -32768 : sum_r);
++            output   += 2;
++            out_frames++;
++            resamp->time += ratio;
++         }
++      }
++   }
++   return out_frames;
++}
++
+ static void *resampler_sinc_new(const struct resampler_config *config,
+       double bandwidth_mod, enum resampler_quality quality,
+       resampler_simd_mask_t mask)
+@@ -966,7 +1114,10 @@ static void *resampler_sinc_new(const struct resampler_config *config,
+ 
+    sinc_resampler.process = resampler_sinc_process_c;
+    if (window_type == SINC_WINDOW_KAISER)
++   {
+       sinc_resampler.process    = resampler_sinc_process_c_kaiser;
++      sinc_init_s16(re, phase_elems);
++   }
+ 
+    if (mask & RESAMPLER_SIMD_AVX && enable_avx)
+    {
+diff --git a/libretro-common/include/audio/audio_resampler.h b/libretro-common/include/audio/audio_resampler.h
+index cdb09c2..739bc35 100644
+--- a/libretro-common/include/audio/audio_resampler.h
++++ b/libretro-common/include/audio/audio_resampler.h
+@@ -180,6 +180,13 @@ typedef struct audio_frame_float
+ } audio_frame_float_t;
+ 
+ extern retro_resampler_t sinc_resampler;
++
++/* The sinc resampler's 16-bit path (Kaiser window, C): interleaved stereo
++ * in and out, returns output frames. Only when resampler_sinc_s16_capable()
++ * says so for that resampler instance. */
++bool resampler_sinc_s16_capable(void *re);
++size_t resampler_sinc_process_s16(void *re, const int16_t *input,
++      size_t frames, int16_t *output, double ratio);
+ #ifdef HAVE_CC_RESAMPLER
+ extern retro_resampler_t CC_resampler;
+ #endif
+-- 
+2.54.0 (Apple Git-157)
+

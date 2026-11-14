@@ -1,8 +1,8 @@
 From 3959a575683d5a14d4f9551c3cecb240aaaf36fc Mon Sep 17 00:00:00 2001
 From: Kailash <kailash.sudhakar@gmail.com>
 Date: Sat, 14 Nov 2026 04:27:24 +0530
-Subject: [PATCH 7/8] RETROARCH_N72_TIMING: per-stage frame timing (gl1 on GLES
- 1.1, KMS)
+Subject: [PATCH 07/10] RETROARCH_N72_TIMING: per-stage frame timing (gl1 on
+ GLES 1.1, KMS)
 
 Averages and maxima every 120 frames on stderr: upload, draw, EGL swap,
 the waits for page flips, the whole video frame and the period between
