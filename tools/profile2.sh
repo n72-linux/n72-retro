@@ -6,7 +6,7 @@
 # during the run (should be ~60/s), panel_power read after. n72-gles: the
 # system's (main since cba2ddb has the retro-stream fixes).
 R=/root/retro P=/sys/devices/platform/soc/38900000.lcd/panel_power
-export RETROARCH_DRM_DRIVER=n72-clcd
+export RETROARCH_DRM_DRIVER=n72-clcd LD_LIBRARY_PATH=$R/lib
 core=$1 rom=$2 n=${3:-600}
 printf 'screen_orientation = "1"\ninput_overlay = "%s"\n' \
 	$R/overlays/n72-violet-dark/retropad.cfg > $R/logs/prof.cfg
