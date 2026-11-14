@@ -324,7 +324,17 @@ slower, probably because the bigger code no longer fits the ARM1176's
 PGO: the -O3 gcc build was trained with `pgotrain.sh` (2,400 frames each,
 the same games as the benchmark, so the gains may be flattered). The
 profiles are in `n72-retro-build/pgo`; `variants-gcc.sh pgo-use` builds
-gcc-o2-pgo and gcc-o3-builtin-pgo from them.
+from them:
+
+| variant | snes9x2005 | fceumm |
+|---|---|---|
+| gcc -O2 | 14.7 | 16.5 |
+| gcc -O2 + PGO | 14.5 | 15.9 |
+| gcc -O3, builtins + PGO | **13.9** | **15.1** |
+
+With profiles, -O3 wins: against the clang -O2 release that's −17% for
+both cores. gambatte (µCity) with gcc -O2: 4.07 ms against clang -O2's
+4.41 (−8%).
 
 Note: Docker here is colima, a 3.8 GB VM. Keep `--tmpfs /build` at about
 1 GB; a 3 GB tmpfs build crashed the VM on 2026-11-14.
