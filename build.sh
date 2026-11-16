@@ -233,6 +233,14 @@ for s in $STEPS; do
 				"https://github.com/libretro/common-overlays (gamepads/flat)," \
 				"commit $(git -C $CO rev-parse --short HEAD), licence CC-BY-4.0 (COPYING)." \
 				> $K/overlays/flat/SOURCE
+			# the layouts n72-retro-launch uses: buttons out of n72-ui's
+			# top strip (APP_EDGE_H, 24 of 320 px; touches there pull its
+			# bar), 0.08 of the height. (CC-BY: the change is noted.)
+			( cd $K/overlays/flat && python3 $NR/tools/overlay-strip.py 0.08 \
+				snes.cfg nes.cfg gameboy.cfg gba.cfg genesis.cfg sms.cfg \
+				psx.cfg arcade.cfg retropad.cfg ) > $K/overlays/flat/CHANGES
+			printf '%s\n' "Changed for n72-retro: the buttons listed in CHANGES moved" \
+				"(or shortened) below the top 8% of the screen." >> $K/overlays/flat/SOURCE
 		fi
 		# libudev-zero (RetroArch's udev input) beside it, not as a system
 		# package: the scripts set LD_LIBRARY_PATH=/root/retro/lib

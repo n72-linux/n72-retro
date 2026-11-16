@@ -25,19 +25,31 @@ done
 rom=$1
 [ -f "$rom" ] || { echo "usage: $0 [--rot 90|270] [--core NAME] ROM" >&2; exit 2; }
 
-ext=$(echo "${rom##*.}" | tr 'A-Z' 'a-z')
-if [ -z "$core" ]; then
-	case $ext in
-	nes|fds|unf|unif)        core=fceumm ;;
-	gb|gbc|dmg)              core=gambatte ;;
-	sfc|smc|fig|swc)         core=snes9x2005 ;;
-	md|gen|smd|sms|gg|32x|sg) core=picodrive ;;
-	gba)                     core=gpsp ;;
-	cue|chd|pbp|m3u|ccd|iso) core=pcsx_rearmed ;;
-	zip)                     core=mame2003_plus ;;
-	*) echo "n72-retro-launch: no core for .$ext" >&2; exit 2 ;;
+# the core for a file type
+core_of() {
+	case $1 in
+	nes|fds|unf|unif)        echo fceumm ;;
+	gb|gbc|dmg)              echo gambatte ;;
+	sfc|smc|fig|swc)         echo snes9x2005 ;;
+	md|gen|smd|sms|gg|32x|sg) echo picodrive ;;
+	gba)                     echo gpsp ;;
+	cue|chd|pbp|m3u|ccd|iso) echo pcsx_rearmed ;;
+	zip)                     echo mame2003_plus ;;
 	esac
+}
+ext=$(echo "${rom##*.}" | tr 'A-Z' 'a-z')
+if [ "$ext" = zip ]; then
+	# one game zipped (a .sfc in it, ...) is that console's (RetroArch
+	# unzips it); otherwise an arcade set (MAME's .bin files do not count).
+	# n72-ui's Games page sorts zips the same way.
+	for e in $(unzip -l "$rom" 2>/dev/null | awk 'NR > 3 && NF >= 4 { print $NF }' |
+		   sed -n 's/.*\.\([A-Za-z0-9]*\)$/\1/p' | tr 'A-Z' 'a-z'); do
+		case $e in bin|zip) continue ;; esac
+		[ -n "$(core_of "$e")" ] && { ext=$e; break; }
+	done
 fi
+[ -n "$core" ] || core=$(core_of "$ext")
+[ -n "$core" ] || { echo "n72-retro-launch: no core for .$ext" >&2; exit 2; }
 [ -f "$R/cores/${core}_libretro.so" ] || { echo "n72-retro-launch: no core $core" >&2; exit 2; }
 
 case $rot in
