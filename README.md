@@ -21,8 +21,8 @@ PNGs, overlay .cfg) but not its menus.
 
 - Mega Drive and arcade cores (picodrive, mame2003-plus) untested: no
   freely licensed test games; the user's own games will do.
-- Games page: box art (RetroArch thumbnail names), recently played,
-  a "continue" picture from the auto save.
+- Games page: a "recently played" list (Continue card and box art are
+  done: n72-ui games-3).
 - Pause panel: the auto save is not offered (slot 0 only).
 - Speed: SNES ~48 fps, NES ~44 (optimising stopped at the user's word);
   patch 0011's audio write split built, never run.
