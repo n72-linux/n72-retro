@@ -8,6 +8,9 @@
  * samples go nowhere. No input, so games stay in their title or demo loops
  * (the same for every build being compared). System and save directories:
  * /root/retro/system and /tmp/retrobench.
+ * RETROBENCH_STATE=FILE: that save state (RetroArch's .state/.state.auto,
+ * whose "RASTATE" wrapper is skipped) is loaded first, so a scene can be
+ * measured (e.g. the heavy one a game was left in).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -27,6 +30,8 @@
 
 static const char *sysdir = "/root/retro/system", *savedir = "/tmp/retrobench";
 static unsigned long frames_seen, samples_seen;
+static int crc_on;		/* RETROBENCH_CRC: a checksum of every frame (not timed runs) */
+static uint64_t crc = 1469598103934665603ULL;
 static FILE *audio_dump;	/* RETROBENCH_AUDIO=FILE: the core's samples, s16 stereo */
 
 static void log_cb(enum retro_log_level level, const char *fmt, ...)
@@ -67,8 +72,18 @@ static bool env_cb(unsigned cmd, void *data)
 
 static void video_cb(const void *data, unsigned w, unsigned h, size_t pitch)
 {
-	(void)data; (void)w; (void)h; (void)pitch;
 	frames_seen++;
+	if (crc_on && data) {	/* FNV-1a of the visible pixels (16-bit) */
+		unsigned y, x;
+
+		crc = (crc ^ w ^ (uint64_t)h << 16) * 1099511628211ULL;
+		for (y = 0; y < h; y++) {
+			const uint16_t *r = (const uint16_t *)((const uint8_t *)data + y * pitch);
+
+			for (x = 0; x < w; x++)
+				crc = (crc ^ r[x]) * 1099511628211ULL;
+		}
+	}
 }
 
 static void audio_cb(int16_t l, int16_t r)
@@ -123,6 +138,8 @@ int main(int argc, char **argv)
 	bool (*retro_load_game)(const struct retro_game_info *);
 	void (*retro_unload_game)(void);
 	void (*retro_run)(void);
+	size_t (*retro_serialize_size)(void);
+	bool (*retro_unserialize)(const void *, size_t);
 	struct retro_system_info si;
 	struct retro_game_info gi = { 0 };
 	unsigned long frames, warmup, i;
@@ -145,6 +162,7 @@ int main(int argc, char **argv)
 	SYM(retro_set_input_poll); SYM(retro_set_input_state);
 	SYM(retro_init); SYM(retro_deinit); SYM(retro_get_system_info);
 	SYM(retro_load_game); SYM(retro_unload_game); SYM(retro_run);
+	SYM(retro_serialize_size); SYM(retro_unserialize);
 
 	retro_set_environment(env_cb);
 	retro_init();
@@ -179,9 +197,48 @@ int main(int argc, char **argv)
 		fprintf(stderr, "retrobench: the core refused %s\n", argv[2]);
 		return 1;
 	}
+	if (getenv("RETROBENCH_STATE")) {
+		FILE *f = fopen(getenv("RETROBENCH_STATE"), "rb");
+		unsigned char *st = NULL;
+		long n = 0;
+		size_t off = 0, len;
+
+		retro_run();	/* (some cores take a state only after a frame) */
+		if (!f || fseek(f, 0, SEEK_END) || (n = ftell(f)) <= 0 || fseek(f, 0, SEEK_SET) ||
+		    !(st = malloc(n)) || fread(st, 1, n, f) != (size_t)n) {
+			fprintf(stderr, "retrobench: cannot read the state\n");
+			return 1;
+		}
+		fclose(f);
+		len = n;
+		/* RetroArch's wrapper: "RASTATE", a version byte, then blocks of
+		 * a 4-byte tag and a 4-byte little-endian size; "MEM " is the core's */
+		if (n > 16 && !memcmp(st, "RASTATE", 7)) {
+			size_t p = 8;
+
+			len = 0;
+			while (p + 8 <= (size_t)n) {
+				size_t sz = st[p + 4] | st[p + 5] << 8 | st[p + 6] << 16 | (size_t)st[p + 7] << 24;
+
+				if (!memcmp(st + p, "MEM ", 4)) {
+					off = p + 8;
+					len = sz;
+					break;
+				}
+				p += 8 + ((sz + 7) & ~(size_t)7);
+			}
+		}
+		if (!len || off + len > (size_t)n || !retro_unserialize(st + off, len)) {
+			fprintf(stderr, "retrobench: the core refused the state (%zu bytes; it wants %zu)\n",
+				len, retro_serialize_size());
+			return 1;
+		}
+		free(st);
+	}
 	for (i = 0; i < warmup; i++)
 		retro_run();
 	frames_seen = samples_seen = 0;
+	crc_on = getenv("RETROBENCH_CRC") != NULL;
 	if (getenv("RETROBENCH_AUDIO"))
 		audio_dump = fopen(getenv("RETROBENCH_AUDIO"), "wb");
 	w0 = secs(CLOCK_MONOTONIC);
@@ -194,6 +251,8 @@ int main(int argc, char **argv)
 	       strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1],
 	       (w1 - w0) * 1000 / frames, (c1 - c0) * 1000 / frames,
 	       frames_seen, frames, samples_seen);
+	if (crc_on)
+		printf("frames checksum %016llx\n", (unsigned long long)crc);
 	retro_unload_game();
 	retro_deinit();
 	free(buf);

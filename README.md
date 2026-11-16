@@ -24,10 +24,35 @@ PNGs, overlay .cfg) but not its menus.
 - Games page: a "recently played" list (Continue card and box art are
   done: n72-ui games-3).
 - Pause panel: the auto save is not offered (slot 0 only).
-- Speed: SNES ~48 fps, NES ~44 (optimising stopped at the user's word);
-  patch 0011's audio write split built, never run.
+- Speed: SNES gameplay holds 60 fps since the dmix period change
+  (n72-base 0.20261116.2108, period 256: RetroArch's audio writes no
+  longer block for a 23 ms hw period). Heavy scenes (Gothicvania's title:
+  ~22.8 ms a frame, ~44 fps) are core-bound: the core alone needs 13.8 ms
+  a frame there (retrobench from that state), so 60 fps needs a faster
+  SNES renderer, not frontend tuning. See "Profiling the heavy SNES scene".
 - Start-up: libudev-zero walks ~600 legacy pty entries several times.
 - Core .info files are not shipped (0012 covers the crash they caused).
+
+### Profiling the heavy SNES scene (2026-11-17)
+
+No perf kernel for #58, so `tools/n72prof.c` (LD_PRELOAD sampler:
+ITIMER_PROF at the kernel's tick, pc/lr/tid per sample) and
+`tools/n72prof.py` (symbols from the unstripped builds, segment-aware).
+Gothicvania's title scene, 19,811 samples: core 64% (DrawTile16 23%,
+DrawBackground 10%, S9xUpdateScreen 8%), libc 15% (memset 5.6% from the
+core's z-buffer line clears, ioctl 4.5%, memcpy 3.4% = gl1's row copy of
+the 2048-byte-pitch frame), RetroArch 11% (sinc 5.6%, input ~2.5%),
+n72-gles 9% (gl_update_bstate 5.7%: per draw call).
+Tried and dropped (equal-quality rule, measured on the device):
+- core z-buffer fills by word stores: frames bit-identical, but 0.3-0.5 ms
+  slower (memory-bound stores; the change also loses the PGO profile).
+- gl1 overlay pictures in one texture, one draw (0016, reverted): 0.3 ms
+  saved, but 873 pixels at button outlines differ by up to 7/255.
+Asked for (n72-gles, native runner session): GL_EXT_unpack_subimage, so
+gl1 need not copy each frame row by row (~0.8 ms).
+`retrobench` takes `RETROBENCH_STATE` (a RetroArch .state, uncompressed)
+and `RETROBENCH_CRC` (a checksum of all frames, for equal-output checks);
+`tools/variants-gcc.sh try CORE NAME` builds a test core beside the release.
 
 ## Build
 

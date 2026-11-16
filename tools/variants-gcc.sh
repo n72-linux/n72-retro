@@ -76,6 +76,11 @@ release)
 	rel rel-fceumm fceumm "$O3;$NB" "$PU"
 	unset PGO_FROM
 	rel rel-gambatte gambatte "" "" ;;
+try)	# try-<name>: CORE as released (gcc -O3, the release profile), with
+	# the patches as they are now, beside the release (nothing replaced)
+	shift; export PGO_FROM=/work/n72-retro/pgo
+	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
+	build try-${2:-new} $1 "$O3;$NB" "$PU" ;;
 one)	# one CORE, gcc -O2, its log printed when it fails
 	shift; build gcc-o2 $1 "" "" || cat /build/gcc-o2-$1.log | grep -B3 -A8 -m3 -i error ;;
 others)
