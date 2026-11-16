@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Frame timing with the panel provably lit, old and new n72-gles, and the
 # system calls per frame.
 #   profile2.sh CORE ROM [FRAMES]
@@ -9,7 +10,7 @@ R=/root/retro P=/sys/devices/platform/soc/38900000.lcd/panel_power
 export RETROARCH_DRM_DRIVER=n72-clcd LD_LIBRARY_PATH=$R/lib
 core=$1 rom=$2 n=${3:-600}
 printf 'screen_orientation = "1"\ninput_overlay = "%s"\n' \
-	$R/overlays/n72-violet-dark/retropad.cfg > $R/logs/prof.cfg
+	$R/overlays/flat/retropad.cfg > $R/logs/prof.cfg
 # layer 0 must be free: another program holding DRM master there (NetSurf,
 # n72-player, an app) makes every run fail at video init
 busy=$(awk 'NR > 1 && $4 == "y" { print $1 "(" $2 ")" }' /sys/kernel/debug/dri/0/clients 2>/dev/null)

@@ -12,7 +12,7 @@ PNGs, overlay .cfg) but not its menus.
 |---|---|---|
 | 0 | Build RetroArch + cores, measure core speed on the device | done (homebrew test games; MD/arcade wait for the user's games) |
 | 1 | gl1 video driver ported to GLES 1.1, KMS/GBM context, rotation | done (0001-0002, 0014: touches and overlay on the turned screen) |
-| 2 | udev multitouch for overlays | done: RetroArch's own flat overlays, visible since 0015; Material You pad optional |
+| 2 | udev multitouch for overlays | done: RetroArch's own flat overlays (the user's choice), visible since 0015 |
 | 3 | Games app in n72-ui | done (merged; rows reused, zipped games by content, gamepad icon) |
 | 4 | Home = pause panel | done (Resume, Save/Load slot 0 with picture, RetroArch's menu, Quit) |
 | 5 | Polish | open (list below) |
@@ -27,7 +27,6 @@ PNGs, overlay .cfg) but not its menus.
 - Speed: SNES ~48 fps, NES ~44 (optimising stopped at the user's word);
   patch 0011's audio write split built, never run.
 - Start-up: libudev-zero walks ~600 legacy pty entries several times.
-- A setting for the Material You pad instead of the flat overlays.
 - Core .info files are not shipped (0012 covers the crash they caused).
 
 ## Build
@@ -127,17 +126,10 @@ Device tests (phase 1): `/root/retro/play.sh CORE ROM [SECS]` with
 
 ## Overlays (phase 2)
 
-`tools/mkoverlay.py` (the `overlays` step, Pillow in the container) draws
-a Material You gamepad in RetroArch's overlay format for every n72-ui
-accent, dark and light: `n72-<accent>-<dark|light>/retropad.cfg`. It uses
-n72-ui's tone formula and roles (A is in the primary container, the other
-face buttons in the secondary, the d-pad, shoulders, Start and Select in
-the highest surface container), with Montserrat labels. There's one picture
-per control, so RetroArch highlights the pressed one (`alpha_mod`), and
-pressed hit boxes grow (`range_mod`). The d-pad is one picture over nine
-invisible hit boxes (diagonals included). `preview.png` in each set shows
-the layout. It covers the SNES pad (A B X Y, L R, Start, Select). Layouts
-for other systems come with the frontend.
+RetroArch's own "flat" gamepads (libretro/common-overlays, CC-BY-4.0), one
+layout per system, picked by n72-retro-launch. (Our own Material You pad,
+tools/mkoverlay.py, was removed on 2026-11-17: the user keeps RetroArch's
+overlays.)
 
 ## Launching a game
 
@@ -269,8 +261,8 @@ snes9x2005 snes, fceumm nes, gambatte gameboy, gpsp gba, picodrive genesis
 landscape A/B, portrait and hidden layouts, which the overlay's own top
 buttons switch between, plus a RetroArch menu button.
 `input_overlay_auto_scale` keeps the 16:9-designed images' shape on 3:2.
-Our Material You pad stays available: write `material` to
-`/var/lib/n72/retro-overlay`.
+Our own Material You pad was removed (2026-11-17): the user keeps
+RetroArch's overlays.
 
 ### Settings: RetroArch's own menu (RGUI)
 

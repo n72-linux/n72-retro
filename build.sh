@@ -18,7 +18,7 @@ SRC=$ROOT/alpine-work/src/retro
 OUT=${N72_OUT:-$ROOT/n72-retro-build}
 HOST=armv6-alpine-linux-musleabihf
 J=$(nproc)
-STEPS=${*:-"retroarch fceumm gambatte snes9x2005 picodrive gpsp pcsx_rearmed mame2003_plus overlays kit"}
+STEPS=${*:-"retroarch fceumm gambatte snes9x2005 picodrive gpsp pcsx_rearmed mame2003_plus kit"}
 
 # repository  commit (or tag)  for each step
 pin() {
@@ -196,13 +196,6 @@ for s in $STEPS; do
 		prepare mame2003_plus
 		MK=Makefile core_make ARCH=arm
 		put_core mame2003_plus_libretro.so ;;
-	overlays)
-		# Material You gamepad overlays, every n72-ui accent, dark and light
-		apk add -q --cache-dir $ROOT/alpine-work/apk-cache py3-pillow >/dev/null
-		rm -rf $OUT/out/overlays
-		python3 $NR/tools/mkoverlay.py $OUT/out/overlays \
-			$ROOT/lvgl-src/lvgl/scripts/built_in_font/Montserrat-Medium.ttf | tail -1
-		;;
 	vkit)
 		# the build variants (tools/variants*.sh) with retrobench and the
 		# bench/PGO scripts: retro/variants/<variant>/<core>.so, root-owned,
@@ -221,7 +214,6 @@ for s in $STEPS; do
 		# the phase 0 kit for the device: /root/retro/{bin,cores} + bench tools
 		K=/build/kit/root/retro; rm -rf /build/kit; mkdir -p $K
 		cp -a $OUT/out/bin $OUT/out/cores $K/
-		[ -d $OUT/out/overlays ] && cp -a $OUT/out/overlays $K/
 		# RetroArch's own "flat" gamepads, one layout per system
 		# (libretro/common-overlays, CC-BY-4.0; see overlays/flat/SOURCE)
 		CO=$SRC/common-overlays

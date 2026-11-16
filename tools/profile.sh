@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Where a frame's time goes on layer 0 (panel lit):
 #   profile.sh CORE ROM [FRAMES]
 # 1. RETROARCH_N72_TIMING: RetroArch's stages per frame (ALSA, audio sync)
@@ -8,9 +9,9 @@ R=/root/retro
 export LD_LIBRARY_PATH=$R/lib RETROARCH_DRM_DRIVER=n72-clcd
 core=$1 rom=$2 n=${3:-900}
 printf 'screen_orientation = "1"\ninput_overlay = "%s"\n' \
-	$R/overlays/n72-violet-dark/retropad.cfg > $R/logs/prof.cfg
+	$R/overlays/flat/retropad.cfg > $R/logs/prof.cfg
 printf 'screen_orientation = "1"\ninput_overlay = "%s"\naudio_driver = "null"\n' \
-	$R/overlays/n72-violet-dark/retropad.cfg > $R/logs/prof-noaudio.cfg
+	$R/overlays/flat/retropad.cfg > $R/logs/prof-noaudio.cfg
 ra() {	# cfg log [env...]
 	cfg=$1 log=$2; shift 2
 	env "$@" $R/bin/retroarch --config=$R/play.cfg --appendconfig=$cfg \

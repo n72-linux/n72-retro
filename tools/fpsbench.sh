@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Phase 1 on the device: real frame rate on layer 0 (gl1 / GLES 1.1, vsync,
 # ALSA), the panel lit. Each game runs twice, for A and for B frames; the
 # difference leaves start-up and shut-down out:
@@ -7,7 +8,7 @@
 R=/root/retro G=$R/games A=${1:-300} B=${2:-1200}
 export LD_LIBRARY_PATH=$R/lib RETROARCH_DRM_DRIVER=n72-clcd
 printf 'screen_orientation = "1"\ninput_overlay = "%s"\n' \
-	$R/overlays/n72-violet-dark/retropad.cfg > $R/logs/fps.cfg
+	$R/overlays/flat/retropad.cfg > $R/logs/fps.cfg
 run() {	# core rom frames -> seconds (uptime clock)
 	t0=$(cut -d' ' -f1 /proc/uptime)
 	$R/bin/retroarch --config=$R/play.cfg --appendconfig=$R/logs/fps.cfg \

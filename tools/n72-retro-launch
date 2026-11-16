@@ -1,7 +1,7 @@
 #!/bin/sh
 # Start a game in RetroArch on the iPod: the core picked from the file
-# type, the picture landscape (turned by the display), the Material You
-# gamepad in n72-ui's accent and dark/light.
+# type, the picture landscape (turned by the display), RetroArch's own
+# "flat" gamepad overlay for the system.
 #   n72-retro-launch [--rot 90|270] [--core NAME] ROM
 # --rot is n72-ui's turn (LVGL's 90/270, the same as DRM's on both display
 # layers): 90 -> screen_orientation 1, 270 -> 3. Default 90.
@@ -13,7 +13,6 @@ R=/root/retro
 # DRM driver's name (card numbers change between kernels)
 export LD_LIBRARY_PATH=/root/retro/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 export RETROARCH_DRM_DRIVER=n72-clcd
-UI_CONF=/var/lib/n72/ui.conf
 rot=90 core=
 while [ $# -gt 1 ]; do
 	case $1 in
@@ -57,19 +56,7 @@ case $rot in
 *)   orient=1 ;;
 esac
 
-# n72-ui's theme: accent index and dark (ui_m3.c accents[])
-accent=0 dark=1
-if [ -f $UI_CONF ]; then
-	a=$(sed -n 's/^accent=\([0-9]*\)$/\1/p' $UI_CONF)
-	d=$(sed -n 's/^dark=\([0-9]*\)$/\1/p' $UI_CONF)
-	[ -n "$a" ] && accent=$a
-	[ -n "$d" ] && dark=$d
-fi
-# The gamepad: RetroArch's own "flat" overlay for the system (default), or
-# our Material You pad in n72-ui's accent when
-# /var/lib/n72/retro-overlay says "material"
-style=flat
-[ -f /var/lib/n72/retro-overlay ] && style=$(cat /var/lib/n72/retro-overlay)
+# The gamepad: RetroArch's own "flat" overlay for the system
 case $core in
 snes9x2005)    flat=snes ;;
 fceumm)        flat=nes ;;
@@ -80,16 +67,8 @@ pcsx_rearmed)  flat=psx ;;
 mame2003_plus) flat=arcade ;;
 *)             flat=retropad ;;
 esac
-case $accent in [0-5]) ;; *) accent=0 ;; esac
-set -- violet blue teal green amber rose
-shift "$accent"
-name=${1:-violet}
-[ "$dark" = 1 ] && mode=dark || mode=light
-if [ "$style" = material ] || [ ! -f $R/overlays/flat/$flat.cfg ]; then
-	overlay=$R/overlays/n72-$name-$mode/retropad.cfg
-else
-	overlay=$R/overlays/flat/$flat.cfg
-fi
+[ -f $R/overlays/flat/$flat.cfg ] || flat=retropad
+overlay=$R/overlays/flat/$flat.cfg
 
 mkdir -p $R/system $R/saves $R/states $R/logs
 # the user's settings: seeded once from defaults.cfg, then RetroArch's menu
