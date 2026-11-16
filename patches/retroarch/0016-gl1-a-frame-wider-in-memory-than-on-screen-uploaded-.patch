@@ -1,0 +1,99 @@
+From 039ef812421916b7dcff0d5f4e9f19c12fb57b11 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Tue, 17 Nov 2026 02:58:36 +0530
+Subject: [PATCH] gl1: a frame wider in memory than on screen uploaded in place
+ (GL_EXT_unpack_subimage)
+
+snes9x2005 hands 512-byte rows 2048 bytes apart; GLES 1.1 has no unpack
+row length, so gl1 copied each row into video_buf first (memcpy ~3.4% of
+a busy SNES frame, ~0.8 ms). With GL_EXT_unpack_subimage (n72-gles
+8771755) GL_UNPACK_ROW_LENGTH_EXT is the core's pitch and the texture
+reads the core's buffer where it is; the copy stays when the extension
+is missing. The same pixels reach the texture.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gfx/drivers/gl1.c | 30 ++++++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/gfx/drivers/gl1.c b/gfx/drivers/gl1.c
+index cc405ac..0a122a6 100644
+--- a/gfx/drivers/gl1.c
++++ b/gfx/drivers/gl1.c
+@@ -152,6 +152,7 @@ typedef struct gl1
+    unsigned es_tex_width;     /* gl1->tex's power-of-two size and depth */
+    unsigned es_tex_height;
+    unsigned es_tex_bits;
++   bool es_unpack_subimage;   /* GL_EXT_unpack_subimage: rows of any length */
+ #endif
+ 
+    int version_major;
+@@ -1289,6 +1290,8 @@ static void *gl1_init(const video_info_t *video,
+ #ifdef HAVE_OPENGLES1
+    if (string_list_find_elem(gl1->extensions, "GL_EXT_texture_format_BGRA8888"))
+       gl1->flags     |= GL1_FLAG_SUPPORTS_BGRA;
++   gl1->es_unpack_subimage = string_list_find_elem(gl1->extensions,
++         "GL_EXT_unpack_subimage");
+ #endif
+ 
+    glDisable(GL_BLEND);
+@@ -1429,6 +1432,7 @@ static void gl1_es_upload_frame(gl1_t *gl1, const void *frame,
+    GLenum type         = rgb32 ? GL_UNSIGNED_BYTE : GL_UNSIGNED_SHORT_5_6_5;
+    const uint8_t *src  = (const uint8_t*)frame;
+    GLint align         = 0;
++   bool row_length_set = false;
+    unsigned y;
+ 
+    if (rgb32 && !(gl1->flags & GL1_FLAG_SUPPORTS_BGRA))
+@@ -1469,6 +1473,26 @@ static void gl1_es_upload_frame(gl1_t *gl1, const void *frame,
+             break;
+          }
+       }
++#ifndef GL_UNPACK_ROW_LENGTH_EXT
++#define GL_UNPACK_ROW_LENGTH_EXT 0x0CF2
++#endif
++      /* a pitch wider than the picture (snes9x2005: 2048 bytes for 512):
++       * GL_EXT_unpack_subimage reads the core's rows where they are, no
++       * copy into video_buf first */
++      if (!align && gl1->es_unpack_subimage && pitch % bpp == 0)
++      {
++         for (i = 0; i < ARRAY_SIZE(aligns); i++)
++         {
++            unsigned a = (unsigned)aligns[i];
++            if (pitch % a == 0 && ((uintptr_t)src % a) == 0)
++            {
++               align = aligns[i];
++               break;
++            }
++         }
++         glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, (GLint)(pitch / bpp));
++         row_length_set = true;
++      }
+       if (!align)
+       {
+          for (y = 0; y < height; y++)
+@@ -1488,15 +1512,21 @@ static void gl1_es_upload_frame(gl1_t *gl1, const void *frame,
+       void *zero = calloc((size_t)pot_width * pot_height, bpp);
+ 
+       glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++      if (row_length_set)	/* (the zeros are tightly packed) */
++         glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, 0);
+       glTexImage2D(GL_TEXTURE_2D, 0, format, pot_width, pot_height, 0,
+             format, type, zero);
+       free(zero);
+       glPixelStorei(GL_UNPACK_ALIGNMENT, align);
++      if (row_length_set)
++         glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, (GLint)(pitch / bpp));
+       gl1->es_tex_width  = pot_width;
+       gl1->es_tex_height = pot_height;
+       gl1->es_tex_bits   = gl1->video_bits;
+    }
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, format, type, src);
++   if (row_length_set)
++      glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+ }
+ #endif
+-- 
+2.54.0 (Apple Git-157)
+
