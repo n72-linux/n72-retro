@@ -1,0 +1,104 @@
+From b74e96dcfc2755aacb0404cb80eb2c92379f1d04 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Tue, 17 Nov 2026 01:51:55 +0530
+Subject: [PATCH] gl1: draw the overlay (its arrays given to GL, a 0..1
+ projection, blended by alpha)
+
+Upstream gl1_render_overlay set gl->coords to the overlay's arrays but
+never passed them to GL (no glVertexPointer/TexCoordPointer/ColorPointer),
+so its quads used whatever arrays were last set and nothing showed; it
+also pushed a projection matrix every frame without popping it. Now as
+gl1_draw_tex: client arrays, an orthographic 0..1 projection (the
+overlay's geometry is in screen units), alpha blending modulated by the
+overlay's opacity, matrices popped.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gfx/drivers/gl1.c | 49 ++++++++++++++++++++++++++++++++++++++---------
+ 1 file changed, 40 insertions(+), 9 deletions(-)
+
+diff --git a/gfx/drivers/gl1.c b/gfx/drivers/gl1.c
+index b86d882..cc405ac 100644
+--- a/gfx/drivers/gl1.c
++++ b/gfx/drivers/gl1.c
+@@ -962,25 +962,51 @@ font_renderer_t gl1_raster_font = {
+  */
+ 
+ #ifdef HAVE_OVERLAY
++/*
++ * The overlay's pictures, each a quad in 0..1 screen units (bottom-up,
++ * see gl1_overlay_vertex_geom), blended by its alpha times the overlay's
++ * opacity (the colour array). Upstream gl1 only pointed gl->coords at
++ * the overlay's arrays and never gave them to GL, so the quads were drawn
++ * with whatever arrays were last set (nothing showed), and it left a
++ * projection matrix pushed every frame.
++ */
+ static void gl1_render_overlay(gl1_t *gl,
+       unsigned width,
+       unsigned height)
+ {
+    int i;
+ 
+-   glEnable(GL_BLEND);
++   if (!gl->overlays)
++      return;
+ 
+    if (gl->flags & GL1_FLAG_OVERLAY_FULLSCREEN)
+       glViewport(0, 0, width, height);
+ 
+-   gl->coords.vertex    = gl->overlay_vertex_coord;
+-   gl->coords.tex_coord = gl->overlay_tex_coord;
+-   gl->coords.color     = gl->overlay_color_coord;
+-   gl->coords.vertices  = 4 * gl->overlays;
++   glDisable(GL_DEPTH_TEST);
++   glDisable(GL_CULL_FACE);
++   glEnable(GL_TEXTURE_2D);
++   glEnable(GL_BLEND);
++   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++   glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+ 
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
++#ifdef HAVE_OPENGLES1
++   glOrthof(0.0f, 1.0f, 0.0f, 1.0f, -1.0f, 1.0f);
++#else
++   glOrtho(0.0, 1.0, 0.0, 1.0, -1.0, 1.0);
++#endif
++   glMatrixMode(GL_MODELVIEW);
++   glPushMatrix();
++   glLoadIdentity();
++
++   glEnableClientState(GL_COLOR_ARRAY);
++   glEnableClientState(GL_VERTEX_ARRAY);
++   glEnableClientState(GL_TEXTURE_COORD_ARRAY);
++   glColorPointer(4, GL_FLOAT, 0, gl->overlay_color_coord);
++   glVertexPointer(2, GL_FLOAT, 0, gl->overlay_vertex_coord);
++   glTexCoordPointer(2, GL_FLOAT, 0, gl->overlay_tex_coord);
+ 
+    for (i = 0; i < (int)gl->overlays; i++)
+    {
+@@ -988,11 +1014,16 @@ static void gl1_render_overlay(gl1_t *gl,
+       glDrawArrays(GL_TRIANGLE_STRIP, 4 * i, 4);
+    }
+ 
++   glDisableClientState(GL_TEXTURE_COORD_ARRAY);
++   glDisableClientState(GL_VERTEX_ARRAY);
++   glDisableClientState(GL_COLOR_ARRAY);
++
++   glMatrixMode(GL_MODELVIEW);
++   glPopMatrix();
++   glMatrixMode(GL_PROJECTION);
++   glPopMatrix();
++
+    glDisable(GL_BLEND);
+-   gl->coords.vertex    = gl->vertex_ptr;
+-   gl->coords.tex_coord = gl->tex_info.coord;
+-   gl->coords.color     = gl->white_color_ptr;
+-   gl->coords.vertices  = 4;
+    if (gl->flags & GL1_FLAG_OVERLAY_FULLSCREEN)
+       glViewport(gl->vp.x, gl->vp.y, gl->vp.width, gl->vp.height);
+ }
+-- 
+2.54.0 (Apple Git-157)
+
