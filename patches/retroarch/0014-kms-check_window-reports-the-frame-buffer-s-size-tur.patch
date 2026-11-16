@@ -1,0 +1,54 @@
+From 40ee6b13648ef0fa671886fb84290384d42ec910 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Tue, 17 Nov 2026 01:43:46 +0530
+Subject: [PATCH] kms: check_window reports the frame buffer's size, turned
+ with the screen orientation
+
+gl1 sets the video size from check_window every frame (gl1_alive); the
+mode's unturned size there undid the turn of 0002: the picture was
+drawn landscape (480x320 frame buffer) but the video size went back to
+320x480, so touches were mapped and the overlay laid out (auto scale:
+squeezed into the middle 37%) on a portrait screen. Found with
+RETROARCH_N72_TOUCHLOG: full 320x480, viewport 0,134 320x213, a d-pad
+touch at overlay y 1.549.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ gfx/drivers_context/drm_ctx.c | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
+index 96bc1e3..1687688 100644
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -512,10 +512,25 @@ static void gfx_ctx_drm_swap_interval(void *data, int interval)
+ static void gfx_ctx_drm_check_window(void *data, bool *quit,
+       bool *resize, unsigned *width, unsigned *height)
+ {
++   gfx_ctx_drm_data_t *drm = (gfx_ctx_drm_data_t*)data;
++
+    *resize = false;
+    *quit   = (bool)frontend_driver_get_signal_handler_state();
+-   *width = g_drm_mode->hdisplay;
+-   *height = g_drm_mode->vdisplay;
++   /* the frame buffer's size: the mode's, turned when the display turns
++    * the picture (screen orientation 90 or 270). The mode's own size here
++    * made the video size portrait again every frame (gl1's alive): the
++    * picture was drawn turned, but touches and the overlay were laid out
++    * on the unturned screen. */
++   if (drm && drm->fb_width && drm->fb_height)
++   {
++      *width  = drm->fb_width;
++      *height = drm->fb_height;
++   }
++   else
++   {
++      *width  = g_drm_mode->hdisplay;
++      *height = g_drm_mode->vdisplay;
++   }
+ }
+ 
+ static void drm_flip_handler(int fd, unsigned frame,
+-- 
+2.54.0 (Apple Git-157)
+

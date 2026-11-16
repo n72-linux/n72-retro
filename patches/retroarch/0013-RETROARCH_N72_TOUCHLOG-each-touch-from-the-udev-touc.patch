@@ -1,0 +1,66 @@
+From 5c2aeb6e770ff69a5f31f8d21d976b7ec042d426 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Tue, 17 Nov 2026 01:40:13 +0530
+Subject: [PATCH 13/13] RETROARCH_N72_TOUCHLOG: each touch from the udev touch
+ screen (raw, turned, on screen) and on the overlay (where, hit)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ input/drivers/udev_input.c | 12 ++++++++++++
+ input/input_driver.c       | 17 +++++++++++++++++
+ 2 files changed, 29 insertions(+)
+
+diff --git a/input/drivers/udev_input.c b/input/drivers/udev_input.c
+index f652af7..ee1f4e9 100644
+--- a/input/drivers/udev_input.c
++++ b/input/drivers/udev_input.c
+@@ -869,6 +869,18 @@ static bool udev_mt_get_pointer(const udev_input_mouse_t *mouse,
+    if (!video_driver_translate_coord_viewport_confined_wrap(&vp,
+             full_x, full_y, &res_x, &res_y, &res_screen_x, &res_screen_y))
+       return false;
++   {
++      /* RETROARCH_N72_TOUCHLOG: the finger turned onto the picture */
++      static int touchlog = -1;
++      if (touchlog < 0)
++         touchlog = getenv("RETROARCH_N72_TOUCHLOG") != NULL;
++      if (touchlog)
++         fprintf(stderr, "[n72touch] contact %u/%u raw %d,%d -> full %d,%d of %ux%u "
++               "(vp %d,%d %ux%u) screen %d,%d\n", idx, mouse->mt_count,
++               mouse->mt_x[idx], mouse->mt_y[idx], full_x, full_y,
++               vp.full_width, vp.full_height, vp.x, vp.y, vp.width, vp.height,
++               res_screen_x, res_screen_y);
++   }
+    *ret_x = screen ? res_screen_x : res_x;
+    *ret_y = screen ? res_screen_y : res_y;
+    return true;
+diff --git a/input/input_driver.c b/input/input_driver.c
+index beba85e..15ce5a7 100644
+--- a/input/input_driver.c
++++ b/input/input_driver.c
+@@ -3645,6 +3645,23 @@ static void input_poll_overlay(
+                   ol_state->touch[i].x, ol_state->touch[i].y, touch_scale);
+          else
+             ol->flags &= ~INPUT_OVERLAY_BLOCKED;
++         {
++            /* RETROARCH_N72_TOUCHLOG: each touch the overlay sees, where
++             * on it (0..1 after the overlay's own offset and scale), and
++             * whether a button took it */
++            static int touchlog = -1;
++            if (touchlog < 0)
++               touchlog = getenv("RETROARCH_N72_TOUCHLOG") != NULL;
++            if (touchlog)
++               fprintf(stderr, "[n72touch] overlay \"%s\" flags %x: touch %d/%d at %d,%d "
++                     "-> %.3f,%.3f (mod %.3f,%.3f %.3fx%.3f) ptrdev %d hit %d\n",
++                     ol->active->name, (unsigned)ol->flags, i, ol_state->touch_count,
++                     ol_state->touch[i].x, ol_state->touch[i].y,
++                     ((ol_state->touch[i].x + 0x7fff) / 65535.0f - ol->active->mod_x) / ol->active->mod_w,
++                     ((ol_state->touch[i].y + 0x7fff) / 65535.0f - ol->active->mod_y) / ol->active->mod_h,
++                     ol->active->mod_x, ol->active->mod_y, ol->active->mod_w, ol->active->mod_h,
++                     BIT16_GET(ptrdev_touch_mask, i) ? 1 : 0, hitbox_pressed);
++         }
+ 
+          if (hitbox_pressed)
+          {
+-- 
+2.54.0 (Apple Git-157)
+
