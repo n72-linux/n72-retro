@@ -10,12 +10,25 @@ PNGs, overlay .cfg) but not its menus.
 
 | Phase | What | State |
 |---|---|---|
-| 0 | Build RetroArch + cores, measure core speed on the device | builds done; device runs need test games |
-| 1 | gl1 video driver ported to GLES 1.1, KMS/GBM context, rotation | code done, builds; needs the device |
-| 2 | udev multitouch for overlays, Material You overlay set | patch 0004 and overlays done (not device-tested) |
-| 3 | Games app in n72-ui | |
-| 4 | Home = pause panel (+ core-option / slot commands) | |
-| 5 | Polish | |
+| 0 | Build RetroArch + cores, measure core speed on the device | done (homebrew test games; MD/arcade wait for the user's games) |
+| 1 | gl1 video driver ported to GLES 1.1, KMS/GBM context, rotation | done (0001-0002, 0014: touches and overlay on the turned screen) |
+| 2 | udev multitouch for overlays | done: RetroArch's own flat overlays, visible since 0015; Material You pad optional |
+| 3 | Games app in n72-ui | done (merged; rows reused, zipped games by content, gamepad icon) |
+| 4 | Home = pause panel | done (Resume, Save/Load slot 0 with picture, RetroArch's menu, Quit) |
+| 5 | Polish | open (list below) |
+
+### Phase 5 (polish), open
+
+- Mega Drive and arcade cores (picodrive, mame2003-plus) untested: no
+  freely licensed test games; the user's own games will do.
+- Games page: box art (RetroArch thumbnail names), recently played,
+  a "continue" picture from the auto save.
+- Pause panel: the auto save is not offered (slot 0 only).
+- Speed: SNES ~48 fps, NES ~44 (optimising stopped at the user's word);
+  patch 0011's audio write split built, never run.
+- Start-up: libudev-zero walks ~600 legacy pty entries several times.
+- A setting for the Material You pad instead of the flat overlays.
+- Core .info files are not shipped (0012 covers the crash they caused).
 
 ## Build
 
