@@ -51,7 +51,14 @@ Tried and dropped (equal-quality rule, measured on the device):
 Asked for (n72-gles, native runner session): GL_EXT_unpack_subimage, so
 gl1 need not copy each frame row by row (~0.8 ms).
 `retrobench` takes `RETROBENCH_STATE` (a RetroArch .state, uncompressed)
-and `RETROBENCH_CRC` (a checksum of all frames, for equal-output checks);
+and `RETROBENCH_CRC` (a checksum of all frames, for equal-output checks),
+`RETROBENCH_OPT` (core options), `RETROBENCH_PAD` (buttons held over frame
+ranges) and `RETROBENCH_SHOT` (the last frame, to check where a run is);
+NES in play (2026-11-17): RoboRun level 1 needs `fceumm_region=PAL` and
+`RETROBENCH_PAD="200-210:4;300-310:3"` (Up, Start): fceumm alone 17.2-17.3
+ms per frame standing or walking, against 20 ms at PAL's 50 fps (title
+15.8 ms, the region-error screen 14.2 ms, where the earlier NES numbers came
+from); not yet measured end to end in RetroArch.
 `tools/variants-gcc.sh try CORE NAME` builds a test core beside the release.
 
 ## Build
