@@ -399,6 +399,29 @@ to snes9x2005 on the device: `cp -p /root/retro/n72-retro-launch.s05
 QuickNES (also in `SOURCES.md`) is built but not installed: it has no PAL,
 so RoboRun only shows its region screen (3.2 ms against fceumm's 14).
 
+### LTO + PGO (2026-11-17, kernel #61)
+
+`variants-gcc.sh lto-gen`, `pgotrain.sh` with `PGO_LEVELS` (under qemu),
+then `lto-use`. Frames identical to the installed cores on every scene.
+Device, ms of CPU per frame (2 interleaved rounds, shortened windows: only
+comparable within this table); inst = the installed build:
+
+| core | build | trained | held-out |
+|---|---|---|---|
+| snes9x2002 | inst (-O2 + PGO) | 11.25 | 11.82 |
+| snes9x2002 | -O2 + LTO + PGO | 10.69 | 10.93 |
+| snes9x2002 | -O3 + LTO + PGO | 10.40 | 10.42 |
+| snes9x2005 | inst (-O3 + PGO) | 18.08 | 17.93 |
+| snes9x2005 | -O2 + LTO + PGO | 19.76 | 20.86 |
+| snes9x2005 | -O3 + LTO + PGO | 20.33 | 20.85 |
+| fceumm | inst (-O3 + PGO) | 16.49 | 15.98 |
+| fceumm | -O2 + LTO + PGO | 16.75 | 16.84 |
+| fceumm | -O3 + LTO + PGO | 18.54 | 18.40 |
+
+LTO helps only snes9x2002 (its hot renderer is assembly, out of LTO's
+reach); on the C cores the cross-file inlining makes them slower, probably
+the 16 KiB I-cache. Not installed: the user decides.
+
 ## Kits: how to make and unpack them
 
 Kits hold only `retro/...`, owned by root, and are made in the container
