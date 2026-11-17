@@ -32,6 +32,7 @@ static const char *sysdir = "/root/retro/system", *savedir = "/tmp/retrobench";
 static unsigned long frames_seen, samples_seen;
 static int crc_on;		/* RETROBENCH_CRC: a checksum of every frame (not timed runs) */
 static uint64_t crc = 1469598103934665603ULL;
+static unsigned bytes_pp = 2;	/* the core's pixel format (SET_PIXEL_FORMAT) */
 static FILE *audio_dump;	/* RETROBENCH_AUDIO=FILE: the core's samples, s16 stereo */
 
 static void log_cb(enum retro_log_level level, const char *fmt, ...)
@@ -58,7 +59,8 @@ static bool env_cb(unsigned cmd, void *data)
 		*(const char **)data = savedir;
 		return true;
 	case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
-		return true;		/* any: frames are not looked at */
+		bytes_pp = *(const enum retro_pixel_format *)data == RETRO_PIXEL_FORMAT_XRGB8888 ? 4 : 2;
+		return true;		/* any (frames are only checksummed) */
 	case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
 		((struct retro_log_callback *)data)->log = log_cb;
 		return true;
@@ -73,14 +75,14 @@ static bool env_cb(unsigned cmd, void *data)
 static void video_cb(const void *data, unsigned w, unsigned h, size_t pitch)
 {
 	frames_seen++;
-	if (crc_on && data) {	/* FNV-1a of the visible pixels (16-bit) */
+	if (crc_on && data) {	/* FNV-1a of the visible pixels' bytes */
 		unsigned y, x;
 
 		crc = (crc ^ w ^ (uint64_t)h << 16) * 1099511628211ULL;
 		for (y = 0; y < h; y++) {
-			const uint16_t *r = (const uint16_t *)((const uint8_t *)data + y * pitch);
+			const uint8_t *r = (const uint8_t *)data + y * pitch;
 
-			for (x = 0; x < w; x++)
+			for (x = 0; x < w * bytes_pp; x++)
 				crc = (crc ^ r[x]) * 1099511628211ULL;
 		}
 	}

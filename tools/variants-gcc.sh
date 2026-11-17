@@ -81,10 +81,11 @@ release)
 	}
 	export PGO_FROM=/work/n72-retro/pgo
 	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
-	rel rel-snes9x2005 snes9x2005 "$O3;$NB" "$PU"
-	rel rel-fceumm fceumm "$O3;$NB" "$PU"
+	# RELEASE_ONLY=CORE: that core alone (the others stay as they are)
+	case ${RELEASE_ONLY:-all} in all|snes9x2005) rel rel-snes9x2005 snes9x2005 "$O3;$NB" "$PU" ;; esac
+	case ${RELEASE_ONLY:-all} in all|fceumm) rel rel-fceumm fceumm "$O3;$NB" "$PU" ;; esac
 	unset PGO_FROM
-	rel rel-gambatte gambatte "" "" ;;
+	case ${RELEASE_ONLY:-all} in all|gambatte) rel rel-gambatte gambatte "" "" ;; esac ;;
 try)	# try-<name>: CORE as released (gcc -O3, the release profile), with
 	# the patches as they are now, beside the release (nothing replaced)
 	shift; export PGO_FROM=/work/n72-retro/pgo

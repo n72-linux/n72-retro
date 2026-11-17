@@ -1,0 +1,67 @@
+diff --color -ru a/src/drivers/libretro/libretro.c b/src/drivers/libretro/libretro.c
+--- a/src/drivers/libretro/libretro.c	2026-11-17 07:29:21
++++ b/src/drivers/libretro/libretro.c	2026-11-17 07:29:21
+@@ -3200,6 +3200,43 @@
+ {
+ }
+ 
++#if defined(__arm__) && !defined(__thumb__)
++/*
++ * n72: a row of palette indices into 32-bit pixels, eight at a time, each
++ * eight stored with one STM. The frame goes to memory that is not in the
++ * cache (the ARM1176 does not allocate on write): single word stores cost
++ * ~6 ns a byte there, a 32-byte burst ~2.6 (n72-gles' measurement), and a
++ * 256x240 XRGB8888 frame is 245 KB. The same pixels as the plain loop.
++ */
++static void n72_pal_row32(uint32_t *out, const uint8_t *in,
++      const uint32_t *pal, uint8_t mask, unsigned w)
++{
++   unsigned x = 0;
++
++   if (((uintptr_t)out & 3) == 0)
++      for (; x + 8 <= w; x += 8)
++      {
++         register uint32_t a0 __asm__("r2") = pal[in[x + 0] & mask];
++         register uint32_t a1 __asm__("r3") = pal[in[x + 1] & mask];
++         register uint32_t a2 __asm__("r4") = pal[in[x + 2] & mask];
++         register uint32_t a3 __asm__("r5") = pal[in[x + 3] & mask];
++         register uint32_t a4 __asm__("r6") = pal[in[x + 4] & mask];
++         register uint32_t a5 __asm__("r7") = pal[in[x + 5] & mask];
++         register uint32_t a6 __asm__("r8") = pal[in[x + 6] & mask];
++         register uint32_t a7 __asm__("r9") = pal[in[x + 7] & mask];
++         uint32_t *o = out + x;
++
++         __asm__ volatile ("stmia %0, {%1, %2, %3, %4, %5, %6, %7, %8}"
++               :
++               : "r"(o), "r"(a0), "r"(a1), "r"(a2), "r"(a3),
++                 "r"(a4), "r"(a5), "r"(a6), "r"(a7)
++               : "memory");
++      }
++   for (; x < w; x++)
++      out[x] = pal[in[x] & mask];
++}
++#endif
++
+ static void retro_run_blit(uint8_t *gfx)
+ {
+    unsigned x, y;
+@@ -3370,6 +3407,19 @@
+                bpp_t *out_row = target + (size_t)y * target_stride;
+                uint8_t deemp = is_nsf ? 0 : deemp_row[0];
+ 
++#if defined(__arm__) && !defined(__thumb__)
++               if (sizeof(bpp_t) == 4)
++               {
++                  if (deemp != 0)
++                     n72_pal_row32((uint32_t *)out_row, gfx,
++                           (const uint32_t *)retro_palette + 256u + ((unsigned)(deemp & 0x07) << 6),
++                           0x3F, width);
++                  else
++                     n72_pal_row32((uint32_t *)out_row, gfx,
++                           (const uint32_t *)retro_palette, pixel_mask, width);
++               }
++               else
++#endif
+                if (deemp != 0)
+                {
+                   unsigned base = 256u + ((unsigned)(deemp & 0x07) << 6);
