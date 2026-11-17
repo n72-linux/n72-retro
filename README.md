@@ -420,7 +420,8 @@ comparable within this table); inst = the installed build:
 
 LTO helps only snes9x2002 (its hot renderer is assembly, out of LTO's
 reach); on the C cores the cross-file inlining makes them slower, probably
-the 16 KiB I-cache. Not installed: the user decides.
+the 16 KiB I-cache. snes9x2002 -O3 + LTO + PGO is the release build since (the user's choice);
+the others stay as they were.
 
 ## Kits: how to make and unpack them
 
