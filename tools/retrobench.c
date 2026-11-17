@@ -17,6 +17,8 @@
  * RETRO_DEVICE_ID_JOYPAD_* numbers, START 3, A 8, B 0, RIGHT 7) held from
  * frame FROM to TO (frames counted from the first retro_run, warm-up
  * included), so a run can get past a title screen into play.
+ * RETROBENCH_SHOT=FILE: the last frame drawn, as "W H BYTESPP\n" then its
+ * rows (to see where a run ended up; not for timed runs).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -108,7 +110,22 @@ static bool env_cb(unsigned cmd, void *data)
 
 static void video_cb(const void *data, unsigned w, unsigned h, size_t pitch)
 {
+	static const char *shot = (const char *)-1;
+
 	frames_seen++;
+	if (shot == (const char *)-1)
+		shot = getenv("RETROBENCH_SHOT");
+	if (shot && data) {	/* (rewritten each frame: the last one stays) */
+		FILE *f = fopen(shot, "wb");
+		unsigned y;
+
+		if (f) {
+			fprintf(f, "%u %u %u\n", w, h, bytes_pp);
+			for (y = 0; y < h; y++)
+				fwrite((const uint8_t *)data + y * pitch, bytes_pp, w, f);
+			fclose(f);
+		}
+	}
 	if (crc_on && data) {	/* FNV-1a of the visible pixels' bytes */
 		unsigned y, x;
 
