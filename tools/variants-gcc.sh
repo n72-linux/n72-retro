@@ -17,11 +17,18 @@ TUNE="-mtune=arm1176jzf-s"
 strip_arm() { llvm-strip "$1"; }
 build() {	# variant core makefile-sed extra-cflags
 	v=$1 c=$2 sedx=$3 cf=$4
-	args= cxx=
+	args= cxx= base=
 	case $c in
 	snes9x2005) repo=snes9x2005 mk=Makefile ;;
 	fceumm)     repo=libretro-fceumm mk=Makefile.libretro ;;
-	snes9x2002) repo=snes9x2002 mk=Makefile ;;
+	# snes9x2002: its ARM renderer (as on the 3DS and Miyoo: ARM_ASM=1
+	# without the assembly CPU and SPC700; our patch fixes its operand
+	# constraints), at -O2 like the others (its Makefile says -O3), and
+	# -Wno-error=incompatible-pointer-types: the renderer assigns functions
+	# with a uint32 Offset to pointers with an int32 one, the same in the
+	# ABI, an error since gcc 14
+	snes9x2002) repo=snes9x2002 mk=Makefile args="ARM_ASM=1 ASM_CPU=0 ASM_SPC700=0" \
+		base='s/-O3 -DNDEBUG/-O2 -DNDEBUG/' cf="-Wno-error=incompatible-pointer-types $cf" ;;
 	quicknes)   repo=QuickNES_Core mk=Makefile cxx=1 ;;
 	gambatte)   repo=gambatte-libretro mk=Makefile.libretro ;;
 	gpsp)       repo=gpsp mk=Makefile args="CPU_ARCH=arm HAVE_DYNAREC=1" ;;
@@ -38,6 +45,7 @@ build() {	# variant core makefile-sed extra-cflags
 	# PGO_FROM: a training run's profiles (their paths: /src/...), put
 	# next to the objects where -fprofile-use looks for them
 	[ -n "$PGO_FROM" ] && cp -a $PGO_FROM/$c/src/. $R/src/
+	[ -n "$base" ] && sed -i "$base" $R/src/$mk
 	[ -n "$sedx" ] && sed -i "$sedx" $R/src/$mk
 	# TRY_ASM=FILE.S (try mode, tests only): assembled and linked into the
 	# core, e.g. n72-string's memset made the core's own (hidden)
@@ -95,19 +103,13 @@ try)	# try-<name>: CORE as released (gcc -O3, the release profile), with
 	shift; export PGO_FROM=/work/n72-retro/pgo
 	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
 	build try-${2:-new} $1 "$O3;$NB" "$PU" ;;
-extra)	# the extra cores for comparison (SOURCES.md): snes9x2002 in C and
-	# with its ARM renderer (as on the 3DS and Miyoo: ARM_ASM=1 without
-	# the assembly CPU and SPC700), QuickNES; -O2 and -O3 each
-	# (snes9x2002's own default is -O3, QuickNES's -O2; its ARM renderer
-	# assigns functions with a uint32 Offset to pointers with an int32 one,
-	# the same in the ABI: an error since gcc 14, a warning before)
-	W=-Wno-error=incompatible-pointer-types
+extra)	# the extra cores for comparison (SOURCES.md): snes9x2002 with its ARM
+	# renderer and in C, QuickNES; -O2 and -O3 each
 	for l in o2 o3; do
-		sx='s/-O3 -DNDEBUG/-O2 -DNDEBUG/' qx=
-		[ $l = o3 ] && sx="$NB" qx="$O3;$NB"
-		build gcc-$l-c snes9x2002 "$sx" "" || true
-		XARGS="ARM_ASM=1 ASM_CPU=0 ASM_SPC700=0" build gcc-$l-arm snes9x2002 "$sx" "$W" || true
-		build gcc-$l quicknes "$qx" "" || true
+		sx=; [ $l = o3 ] && sx="$O3;$NB"
+		build gcc-$l-arm snes9x2002 "$sx" "" || true
+		XARGS=ARM_ASM=0 build gcc-$l-c snes9x2002 "$sx" "" || true
+		build gcc-$l quicknes "$sx" "" || true
 	done ;;
 one)	# one CORE, gcc -O2, its log printed when it fails (XARGS kept)
 	shift; build gcc-o2 $1 "" "" || cat /build/gcc-o2-$1.log | grep -B3 -A8 -m3 -i error ;;
@@ -125,7 +127,7 @@ pgo-gen)
 pgo-use)
 	# profiles from pgotrain.sh: /work/n72-retro-build/pgo/{o2,o3}/<core>/
 	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
-	P=/work/n72-retro-build/pgo
+	P=${PGO_DIR:-/work/n72-retro-build/pgo}
 	for c in ${PGO_CORES:-snes9x2005 fceumm}; do
 		[ -d $P/o2/$c ] && PGO_FROM=$P/o2 build gcc-o2-pgo $c "" "$PU"
 		[ -d $P/o3/$c ] && PGO_FROM=$P/o3 build gcc-o3-builtin-pgo $c "$O3;$NB" "$PU"

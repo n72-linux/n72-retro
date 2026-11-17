@@ -1,0 +1,3881 @@
+diff --git a/src/asmmemfuncs.h b/src/asmmemfuncs.h
+index 6fe7853..fdd23cc 100644
+--- a/src/asmmemfuncs.h
++++ b/src/asmmemfuncs.h
+@@ -1,213 +1,213 @@
+-#ifndef _ASMMEMFUNCS_H_
+-#define _ASMMEMFUNCS_H_
+-
+-#if defined(ARM_ASM)
+-#define memset32(_dst, _c, _count) \
+-({ uint32_t *dst = (_dst); uint32_t c __asm__ ("r7") = (_c); int count = (_count); uint32_t dummy0 __asm__ ("r4"), dummy1 __asm__ ("r5"), dummy2 __asm__ ("r6"); \
+-    __asm__ __volatile__ ( \
+-        "      cmp   %[count], #4\n" \
+-   "      blt   2f\n" \
+-        "      mov   %[dummy0], %[c]\n" \
+-   "      tst   %[dst], #4\n" \
+-   "      strne %[c], [%[dst]], #4\n" \
+-   "      subne %[count], %[count], #1\n" \
+-   "      tst   %[dst], #8\n" \
+-   "      stmneia %[dst]!, {%[dummy0], %[c]}\n" \
+-   "      subne %[count], %[count], #2\n" \
+-        "      mov   %[dummy1], %[c]\n" \
+-        "      mov   %[dummy2], %[c]\n" \
+-   "1:\n"\
+-   "      subs  %[count], %[count], #4\n" \
+-   "      stmgeia %[dst]!, {%[dummy0], %[dummy1], %[dummy2], %[c]}\n" \
+-   "      bge   1b\n" \
+-   "      add   %[count], %[count], #4\n" \
+-   "2:\n"\
+-   "      subs  %[count], %[count], #1\n" \
+-   "      strge %[c], [%[dst]], #4\n" \
+-   "      subs  %[count], %[count], #1\n" \
+-   "      strge %[c], [%[dst]], #4\n" \
+-   "      subs  %[count], %[count], #1\n" \
+-   "      strge %[c], [%[dst]], #4\n" \
+-   "\n" \
+-   : [dst] "+&r" (dst), [count] "+&r" (count), [dummy0] "=&r" (dummy0), [dummy1] "=&r" (dummy1), [dummy2] "=&r" (dummy2), [c] "+&r" (c) \
+-   : \
+-   : "cc", "memory" \
+-    ); _dst; \
+-})
+-
+-#define memset16(_dst, _c, _count) \
+-({ uint16_t *dst = (_dst); uint16_t c __asm__ ("r7") = (_c); int count = (_count); uint32_t dummy0 __asm__ ("r4"), dummy1 __asm__ ("r5"), dummy2 __asm__ ("r6"); \
+-    __asm__ __volatile__ ( \
+-        "      cmp   %[count], #2\n" \
+-   "      blt   3f\n" \
+-   /* Alignment is known to be at least 16-bit */ \
+-        "      tst   %[dst], #2\n" \
+-   "      strneh %[c], [%[dst]], #2\n" \
+-   "      subne  %[count], %[count], #1\n" \
+-   /* Now we are 32-bit aligned (need to upgrade 'c' to 32-bit )*/ \
+-        "      orr    %[c], %[c], %[c], asl #16\n" \
+-        "      mov   %[dummy0], %[c]\n" \
+-        "      cmp   %[count], #8\n" \
+-   "      blt   2f\n" \
+-   "      tst   %[dst], #4\n" \
+-   "      strne %[c], [%[dst]], #4\n" \
+-   "      subne %[count], %[count], #2\n" \
+-   "      tst   %[dst], #8\n" \
+-   "      stmneia %[dst]!, {%[dummy0], %[c]}\n" \
+-   "      subne %[count], %[count], #4\n" \
+-   /* Now we are 128-bit aligned */ \
+-        "      mov   %[dummy1], %[c]\n" \
+-        "      mov   %[dummy2], %[c]\n" \
+-   "1:\n" /* Copy 4 32-bit values per loop iteration */ \
+-   "      subs  %[count], %[count], #8\n" \
+-   "      stmgeia %[dst]!, {%[dummy0], %[dummy1], %[dummy2], %[c]}\n" \
+-   "      bge   1b\n" \
+-   "      add   %[count], %[count], #8\n" \
+-   "2:\n" /* Copy up to 3 remaining 32-bit values */ \
+-   "      tst   %[count], #4\n" \
+-   "      stmneia %[dst]!, {%[dummy0], %[c]}\n" \
+-   "      tst   %[count], #2\n" \
+-   "      strne %[c], [%[dst]], #4\n" \
+-   "      and  %[count], %[count], #1\n" \
+-   "3:\n" /* Copy up to 1 remaining 16-bit value */ \
+-   "      subs  %[count], %[count], #1\n" \
+-   "      strgeh %[c], [%[dst]], #2\n" \
+-   "\n" \
+-   : [dst] "+&r" (dst), [count] "+&r" (count), [dummy0] "=&r" (dummy0), [dummy1] "=&r" (dummy1), [dummy2] "=&r" (dummy2), [c] "+&r" (c) \
+-   : \
+-   : "cc", "memory" \
+-    ); _dst;\
+-})
+-
+-#define memcpy32(_dst, _src, _count) \
+-({ uint32_t *dst = (_dst); uint32_t *src = (_src); int count = (_count); \
+-    __asm__ __volatile__ ( \
+-        "      cmp   %[count], #4\n" \
+-   "      blt   2f\n" \
+-   "      tst   %[dst], #4\n" \
+-   "      ldrne r4, [%[src]], #4\n" \
+-   "      strne r4, [%[dst]], #4\n" \
+-   "      subne %[count], %[count], #1\n" \
+-   "      tst   %[dst], #8\n" \
+-   "      ldmneia %[src]!, {r4-r5}\n" \
+-   "      stmneia %[dst]!, {r4-r5}\n" \
+-   "      subne %[count], %[count], #2\n" \
+-   "1:\n" \
+-   "      subs  %[count], %[count], #4\n" \
+-   "      ldmgeia %[src]!, {r4-r7}\n" \
+-   "      stmgeia %[dst]!, {r4-r7}\n" \
+-   "      bge   1b\n" \
+-   "      add   %[count], %[count], #4\n" \
+-   "2:\n" \
+-   "      tst   %[count], #2\n" \
+-   "      ldmneia %[src]!, {r4-r5}\n" \
+-   "      stmneia %[dst]!, {r4-r5}\n" \
+-   "      tst   %[count], #1\n" \
+-   "      ldrne r4, [%[src]], #4\n" \
+-   "      strne r4, [%[dst]], #4\n" \
+-   "\n" \
+-   : [dst] "+&r" (dst),  [src] "+&r" (src), [count] "+&r" (count) \
+-   : \
+-   : "r4", "r5", "r6", "r7", "cc", "memory" \
+-    ); _dst; \
+-})
+-
+-#define memcpy16(_dst, _src, _count) \
+-({ uint16_t *dst = (_dst); uint16_t *src = (_src); int count = (_count); uint32_t dummy0; \
+-    __asm__ __volatile__ ( \
+-        "      cmp   %[count], #2\n" \
+-   "      blt   6f\n" \
+-   /* Alignment is known to be at least 16-bit */ \
+-        "      tst   %[dst], #2\n" \
+-   "      ldrneh r4, [%[src]], #2\n" \
+-   "      strneh r4, [%[dst]], #2\n" \
+-   "      subne  %[count], %[count], #1\n" \
+-   /* Now destination address is 32-bit aligned, still need to check whether */ \
+-   /* source is 32-bit aligned or not */ \
+-   "      tst   %[src], #2\n" \
+-   "      bne   3f\n" \
+-   /* Both destination and source are 32-bit aligned */ \
+-   "      cmp   %[count], #8\n" \
+-   "      blt   2f\n" \
+-   "      tst   %[dst], #4\n" \
+-   "      ldrne r4, [%[src]], #4\n" \
+-   "      strne r4, [%[dst]], #4\n" \
+-   "      subne %[count], %[count], #2\n" \
+-   "      tst   %[dst], #8\n" \
+-   "      ldmneia %[src]!, {r4-r5}\n" \
+-   "      stmneia %[dst]!, {r4-r5}\n" \
+-   "      subne %[count], %[count], #4\n" \
+-   /* Destination address is 128-bit aligned, source address is 32-bit aligned */ \
+-   "1:    subs  %[count], %[count], #8\n" \
+-   "      ldmgeia %[src]!, {r4-r7}\n" \
+-   "      stmgeia %[dst]!, {r4-r7}\n" \
+-   "      bge   1b\n" \
+-   "      add   %[count], %[count], #8\n" \
+-   /* Copy up to 3 remaining aligned 32-bit values */ \
+-   "2:    tst   %[count], #4\n" \
+-   "      ldmneia %[src]!, {r4-r5}\n" \
+-   "      stmneia %[dst]!, {r4-r5}\n" \
+-   "      tst   %[count], #2\n" \
+-   "      ldrne r4, [%[src]], #4\n" \
+-   "      strne r4, [%[dst]], #4\n" \
+-   "      and  %[count], %[count], #1\n" \
+-   "      b      6f\n" \
+-   /* Destination is 32-bit aligned, but source is only 16-bit aligned */ \
+-   "3:    cmp   %[count], #8\n" \
+-   "      blt   5f\n" \
+-   "      tst   %[dst], #4\n" \
+-   "      ldrneh r4, [%[src]], #2\n" \
+-   "      ldrneh r5, [%[src]], #2\n" \
+-   "      orrne  r4, r4, r5, asl #16\n" \
+-   "      strne r4, [%[dst]], #4\n" \
+-   "      subne %[count], %[count], #2\n" \
+-   "      tst   %[dst], #8\n" \
+-   "      ldrneh r4, [%[src]], #2\n" \
+-   "      ldrne  r5, [%[src]], #4\n" \
+-   "      ldrneh r6, [%[src]], #2\n" \
+-   "      orrne  r4, r4, r5, asl #16\n" \
+-   "      movne  r5, r5, lsr #16\n" \
+-   "      orrne  r5, r5, r6, asl #16\n" \
+-   "      stmneia %[dst]!, {r4-r5}\n" \
+-   "      subne %[count], %[count], #4\n" \
+-   /* Destination is 128-bit aligned, but source is only 16-bit aligned */ \
+-   "4:    subs  %[count], %[count], #8\n" \
+-   "      ldrgeh r4, [%[src]], #2\n" \
+-   "      ldmgeia %[src]!, {r5-r7}\n" \
+-   "      ldrgeh %[dummy0], [%[src]], #2\n" \
+-   "      orrge r4, r4, r5, asl #16\n" \
+-   "      movge r5, r5, lsr #16\n" \
+-   "      orrge r5, r5, r6, asl #16\n" \
+-   "      movge r6, r6, lsr #16\n" \
+-   "      orrge r6, r6, r7, asl #16\n" \
+-   "      movge r7, r7, lsr #16\n" \
+-   "      orrge r7, r7, %[dummy0], asl #16\n" \
+-   "      stmgeia %[dst]!, {r4-r7}\n" \
+-   "      bge    4b\n" \
+-   "      add    %[count], %[count], #8\n" \
+-   /* Copy up to 6 remaining 16-bit values (to 32-bit aligned destination) */ \
+-   "5:    subs   %[count], %[count], #2\n" \
+-   "      ldrgeh r4, [%[src]], #2\n" \
+-   "      ldrgeh r5, [%[src]], #2\n" \
+-   "      orrge  r4, r4, r5, asl #16\n" \
+-   "      strge  r4, [%[dst]], #4\n" \
+-   "      bge    5b\n" \
+-   "      add    %[count], %[count], #2\n" \
+-   /* Copy the last remaining 16-bit value if any */ \
+-   "6:    subs   %[count], %[count], #1\n" \
+-   "      ldrgeh r4, [%[src]], #2\n" \
+-   "      strgeh r4, [%[dst]], #2\n" \
+-   "\n" \
+-   : [dst] "+&r" (dst),  [src] "+&r" (src), [count] "+&r" (count), [dummy0] "=&r" (dummy0) \
+-   : \
+-   : "r4", "r5", "r6", "r7", "cc", "memory" \
+-    ); _dst; \
+-})
+-#else
+-#define memset32(_dst, _c, _count) memset(_dst, _c, (_count)<<2)
+-#define memset16(_dst, _c, _count) memset(_dst, _c, (_count)<<1)
+-#define memcpy32(_dst, _src, _count) memcpy(_dst, _src, (_count)<<2)
+-#define memcpy16(_dst, _src, _count) memcpy(_dst, _src, (_count)<<1)
+-#endif
+-
+-#endif
++#ifndef _ASMMEMFUNCS_H_
++#define _ASMMEMFUNCS_H_
++
++#if defined(ARM_ASM)
++#define memset32(_dst, _c, _count) \
++({ uint32_t *dst = (_dst); uint32_t c __asm__ ("r7") = (_c); int count = (_count); uint32_t dummy0 __asm__ ("r4"), dummy1 __asm__ ("r5"), dummy2 __asm__ ("r6"); \
++    __asm__ __volatile__ ( \
++        "      cmp   %[count], #4\n" \
++   "      blt   2f\n" \
++        "      mov   %[dummy0], %[c]\n" \
++   "      tst   %[dst], #4\n" \
++   "      strne %[c], [%[dst]], #4\n" \
++   "      subne %[count], %[count], #1\n" \
++   "      tst   %[dst], #8\n" \
++   "      stmneia %[dst]!, {%[dummy0], %[c]}\n" \
++   "      subne %[count], %[count], #2\n" \
++        "      mov   %[dummy1], %[c]\n" \
++        "      mov   %[dummy2], %[c]\n" \
++   "1:\n"\
++   "      subs  %[count], %[count], #4\n" \
++   "      stmgeia %[dst]!, {%[dummy0], %[dummy1], %[dummy2], %[c]}\n" \
++   "      bge   1b\n" \
++   "      add   %[count], %[count], #4\n" \
++   "2:\n"\
++   "      subs  %[count], %[count], #1\n" \
++   "      strge %[c], [%[dst]], #4\n" \
++   "      subs  %[count], %[count], #1\n" \
++   "      strge %[c], [%[dst]], #4\n" \
++   "      subs  %[count], %[count], #1\n" \
++   "      strge %[c], [%[dst]], #4\n" \
++   "\n" \
++   : [dst] "+&r" (dst), [count] "+&r" (count), [dummy0] "=&r" (dummy0), [dummy1] "=&r" (dummy1), [dummy2] "=&r" (dummy2), [c] "+&r" (c) \
++   : \
++   : "cc", "memory" \
++    ); _dst; \
++})
++
++#define memset16(_dst, _c, _count) \
++({ uint16_t *dst = (_dst); uint16_t c __asm__ ("r7") = (_c); int count = (_count); uint32_t dummy0 __asm__ ("r4"), dummy1 __asm__ ("r5"), dummy2 __asm__ ("r6"); \
++    __asm__ __volatile__ ( \
++        "      cmp   %[count], #2\n" \
++   "      blt   3f\n" \
++   /* Alignment is known to be at least 16-bit */ \
++        "      tst   %[dst], #2\n" \
++   "      strneh %[c], [%[dst]], #2\n" \
++   "      subne  %[count], %[count], #1\n" \
++   /* Now we are 32-bit aligned (need to upgrade 'c' to 32-bit )*/ \
++        "      orr    %[c], %[c], %[c], asl #16\n" \
++        "      mov   %[dummy0], %[c]\n" \
++        "      cmp   %[count], #8\n" \
++   "      blt   2f\n" \
++   "      tst   %[dst], #4\n" \
++   "      strne %[c], [%[dst]], #4\n" \
++   "      subne %[count], %[count], #2\n" \
++   "      tst   %[dst], #8\n" \
++   "      stmneia %[dst]!, {%[dummy0], %[c]}\n" \
++   "      subne %[count], %[count], #4\n" \
++   /* Now we are 128-bit aligned */ \
++        "      mov   %[dummy1], %[c]\n" \
++        "      mov   %[dummy2], %[c]\n" \
++   "1:\n" /* Copy 4 32-bit values per loop iteration */ \
++   "      subs  %[count], %[count], #8\n" \
++   "      stmgeia %[dst]!, {%[dummy0], %[dummy1], %[dummy2], %[c]}\n" \
++   "      bge   1b\n" \
++   "      add   %[count], %[count], #8\n" \
++   "2:\n" /* Copy up to 3 remaining 32-bit values */ \
++   "      tst   %[count], #4\n" \
++   "      stmneia %[dst]!, {%[dummy0], %[c]}\n" \
++   "      tst   %[count], #2\n" \
++   "      strne %[c], [%[dst]], #4\n" \
++   "      and  %[count], %[count], #1\n" \
++   "3:\n" /* Copy up to 1 remaining 16-bit value */ \
++   "      subs  %[count], %[count], #1\n" \
++   "      strgeh %[c], [%[dst]], #2\n" \
++   "\n" \
++   : [dst] "+&r" (dst), [count] "+&r" (count), [dummy0] "=&r" (dummy0), [dummy1] "=&r" (dummy1), [dummy2] "=&r" (dummy2), [c] "+&r" (c) \
++   : \
++   : "cc", "memory" \
++    ); _dst;\
++})
++
++#define memcpy32(_dst, _src, _count) \
++({ uint32_t *dst = (_dst); uint32_t *src = (_src); int count = (_count); \
++    __asm__ __volatile__ ( \
++        "      cmp   %[count], #4\n" \
++   "      blt   2f\n" \
++   "      tst   %[dst], #4\n" \
++   "      ldrne r4, [%[src]], #4\n" \
++   "      strne r4, [%[dst]], #4\n" \
++   "      subne %[count], %[count], #1\n" \
++   "      tst   %[dst], #8\n" \
++   "      ldmneia %[src]!, {r4-r5}\n" \
++   "      stmneia %[dst]!, {r4-r5}\n" \
++   "      subne %[count], %[count], #2\n" \
++   "1:\n" \
++   "      subs  %[count], %[count], #4\n" \
++   "      ldmgeia %[src]!, {r4-r7}\n" \
++   "      stmgeia %[dst]!, {r4-r7}\n" \
++   "      bge   1b\n" \
++   "      add   %[count], %[count], #4\n" \
++   "2:\n" \
++   "      tst   %[count], #2\n" \
++   "      ldmneia %[src]!, {r4-r5}\n" \
++   "      stmneia %[dst]!, {r4-r5}\n" \
++   "      tst   %[count], #1\n" \
++   "      ldrne r4, [%[src]], #4\n" \
++   "      strne r4, [%[dst]], #4\n" \
++   "\n" \
++   : [dst] "+&r" (dst),  [src] "+&r" (src), [count] "+&r" (count) \
++   : \
++   : "r4", "r5", "r6", "r7", "cc", "memory" \
++    ); _dst; \
++})
++
++#define memcpy16(_dst, _src, _count) \
++({ uint16_t *dst = (_dst); uint16_t *src = (_src); int count = (_count); uint32_t dummy0; \
++    __asm__ __volatile__ ( \
++        "      cmp   %[count], #2\n" \
++   "      blt   6f\n" \
++   /* Alignment is known to be at least 16-bit */ \
++        "      tst   %[dst], #2\n" \
++   "      ldrneh r4, [%[src]], #2\n" \
++   "      strneh r4, [%[dst]], #2\n" \
++   "      subne  %[count], %[count], #1\n" \
++   /* Now destination address is 32-bit aligned, still need to check whether */ \
++   /* source is 32-bit aligned or not */ \
++   "      tst   %[src], #2\n" \
++   "      bne   3f\n" \
++   /* Both destination and source are 32-bit aligned */ \
++   "      cmp   %[count], #8\n" \
++   "      blt   2f\n" \
++   "      tst   %[dst], #4\n" \
++   "      ldrne r4, [%[src]], #4\n" \
++   "      strne r4, [%[dst]], #4\n" \
++   "      subne %[count], %[count], #2\n" \
++   "      tst   %[dst], #8\n" \
++   "      ldmneia %[src]!, {r4-r5}\n" \
++   "      stmneia %[dst]!, {r4-r5}\n" \
++   "      subne %[count], %[count], #4\n" \
++   /* Destination address is 128-bit aligned, source address is 32-bit aligned */ \
++   "1:    subs  %[count], %[count], #8\n" \
++   "      ldmgeia %[src]!, {r4-r7}\n" \
++   "      stmgeia %[dst]!, {r4-r7}\n" \
++   "      bge   1b\n" \
++   "      add   %[count], %[count], #8\n" \
++   /* Copy up to 3 remaining aligned 32-bit values */ \
++   "2:    tst   %[count], #4\n" \
++   "      ldmneia %[src]!, {r4-r5}\n" \
++   "      stmneia %[dst]!, {r4-r5}\n" \
++   "      tst   %[count], #2\n" \
++   "      ldrne r4, [%[src]], #4\n" \
++   "      strne r4, [%[dst]], #4\n" \
++   "      and  %[count], %[count], #1\n" \
++   "      b      6f\n" \
++   /* Destination is 32-bit aligned, but source is only 16-bit aligned */ \
++   "3:    cmp   %[count], #8\n" \
++   "      blt   5f\n" \
++   "      tst   %[dst], #4\n" \
++   "      ldrneh r4, [%[src]], #2\n" \
++   "      ldrneh r5, [%[src]], #2\n" \
++   "      orrne  r4, r4, r5, asl #16\n" \
++   "      strne r4, [%[dst]], #4\n" \
++   "      subne %[count], %[count], #2\n" \
++   "      tst   %[dst], #8\n" \
++   "      ldrneh r4, [%[src]], #2\n" \
++   "      ldrne  r5, [%[src]], #4\n" \
++   "      ldrneh r6, [%[src]], #2\n" \
++   "      orrne  r4, r4, r5, asl #16\n" \
++   "      movne  r5, r5, lsr #16\n" \
++   "      orrne  r5, r5, r6, asl #16\n" \
++   "      stmneia %[dst]!, {r4-r5}\n" \
++   "      subne %[count], %[count], #4\n" \
++   /* Destination is 128-bit aligned, but source is only 16-bit aligned */ \
++   "4:    subs  %[count], %[count], #8\n" \
++   "      ldrgeh r4, [%[src]], #2\n" \
++   "      ldmgeia %[src]!, {r5-r7}\n" \
++   "      ldrgeh %[dummy0], [%[src]], #2\n" \
++   "      orrge r4, r4, r5, asl #16\n" \
++   "      movge r5, r5, lsr #16\n" \
++   "      orrge r5, r5, r6, asl #16\n" \
++   "      movge r6, r6, lsr #16\n" \
++   "      orrge r6, r6, r7, asl #16\n" \
++   "      movge r7, r7, lsr #16\n" \
++   "      orrge r7, r7, %[dummy0], asl #16\n" \
++   "      stmgeia %[dst]!, {r4-r7}\n" \
++   "      bge    4b\n" \
++   "      add    %[count], %[count], #8\n" \
++   /* Copy up to 6 remaining 16-bit values (to 32-bit aligned destination) */ \
++   "5:    subs   %[count], %[count], #2\n" \
++   "      ldrgeh r4, [%[src]], #2\n" \
++   "      ldrgeh r5, [%[src]], #2\n" \
++   "      orrge  r4, r4, r5, asl #16\n" \
++   "      strge  r4, [%[dst]], #4\n" \
++   "      bge    5b\n" \
++   "      add    %[count], %[count], #2\n" \
++   /* Copy the last remaining 16-bit value if any */ \
++   "6:    subs   %[count], %[count], #1\n" \
++   "      ldrgeh r4, [%[src]], #2\n" \
++   "      strgeh r4, [%[dst]], #2\n" \
++   "\n" \
++   : [dst] "+&r" (dst),  [src] "+&r" (src), [count] "+&r" (count), [dummy0] "=&r" (dummy0) \
++   : \
++   : "r4", "r5", "r6", "r7", "cc", "memory" \
++    ); _dst; \
++})
++#else
++#define memset32(_dst, _c, _count) memset(_dst, _c, (_count)<<2)
++#define memset16(_dst, _c, _count) memset(_dst, _c, (_count)<<1)
++#define memcpy32(_dst, _src, _count) memcpy(_dst, _src, (_count)<<2)
++#define memcpy16(_dst, _src, _count) memcpy(_dst, _src, (_count)<<1)
++#endif
++
++#endif
+diff --git a/src/gfx16.c b/src/gfx16.c
+index 31ec906..24b7de3 100644
+--- a/src/gfx16.c
++++ b/src/gfx16.c
+@@ -2592,7 +2592,7 @@ static void S9xUpdateScreenTransparency()  // ~30-50ms! (called from FLUSH_REDRA
+                      // the main screen that will allow the sub-screen
+                      // 'underneath' to show through.
+ 
+-                     __asm__ volatile(
++                     { __typeof__(((uint16*)(GFX.SubScreen + y * GFX_PITCH)) + pClip->Left [c][5]) _asm_p = (((uint16*)(GFX.SubScreen + y * GFX_PITCH)) + pClip->Left [c][5]); __asm__ volatile(
+                         "    mov     r0, %[fixedcolour]		\n"
+                         "    subs    %[width], %[width], #8	\n"
+                         "    bmi     2f				\n"
+@@ -2616,11 +2616,9 @@ static void S9xUpdateScreenTransparency()  // ~30-50ms! (called from FLUSH_REDRA
+                         "    tst     %[width], #4		\n"
+                         "    stmia   %[p]!, {r0, %[fixedcolour]}\n"
+ 
+-                        : [width] "+r"(width)
+-                        : [fixedcolour] "r"(fixedColour),
+-                        [p] "r"(((uint16*)(GFX.SubScreen + y * GFX_PITCH)) + pClip->Left [c][5])
+-                        : "r0", "r1", "r2", "cc"
+-                     );
++                        : [width] "+r"(width), [p] "+r" (_asm_p)
++                        : [fixedcolour] "r"(fixedColour): "r0", "r1", "r2", "cc", "memory"
++                     ); }
+                      //}
+                   }
+                }
+@@ -2665,12 +2663,12 @@ static void S9xUpdateScreenTransparency()  // ~30-50ms! (called from FLUSH_REDRA
+       {
+          DBG("Copying from SubScreen to the Main Screen\n");
+ 
+-         __asm__ volatile(
++         { __typeof__((uint16*)(GFX.Screen + starty * GFX_PITCH)) _asm_p = ((uint16*)(GFX.Screen + starty * GFX_PITCH)); __typeof__(GFX.SubZBuffer + starty * GFX_ZPITCH) _asm_d = (GFX.SubZBuffer + starty * GFX_ZPITCH); __typeof__(endy - starty + 1) _asm_lines = (endy - starty + 1); __asm__ volatile(
+             "1:		\n"
+             "	mov	r1, #(256 >> 2)		\n"
+ 
+             "2:		\n"
+-            // four pixels at once
++            
+             "	ldrb	r0, [%[d]], #1		\n"
+             "	ldrb	r3, [%[d]], #1		\n"
+ 
+@@ -2703,14 +2701,11 @@ static void S9xUpdateScreenTransparency()  // ~30-50ms! (called from FLUSH_REDRA
+             "	bne	1b			\n"
+             "4:		\n"
+ 
++            : [p] "+r" (_asm_p), [d] "+r" (_asm_d), [lines] "+r" (_asm_lines) 
+             :
+-            : [p] "r"((uint16*)(GFX.Screen + starty * GFX_PITCH)),
+-            [d] "r"(GFX.SubZBuffer + starty * GFX_ZPITCH),
+             [delta] "r"(GFX.Delta << 1),
+-            [delta2] "r"((GFX.Delta << 1) + 2),
+-            [lines] "r"(endy - starty + 1)
+-            : "r0", "r1", "r3", "cc"
+-         );
++            [delta2] "r"((GFX.Delta << 1) + 2): "r0", "r1", "r3", "cc", "memory"
++         ); }
+       }
+ 
+       DBG("Rendering the Main Screen...\n");
+@@ -2774,7 +2769,7 @@ static void S9xUpdateScreenTransparency()  // ~30-50ms! (called from FLUSH_REDRA
+ 
+ #define SUBSCREEN_BG(rop, half) \
+ \
+-__asm__ volatile (\
++{ __typeof__((uint16 *) (GFX.Screen + y * GFX_PITCH) + Left) _asm_p = ((uint16 *) (GFX.Screen + y * GFX_PITCH) + Left); __typeof__(GFX.ZBuffer + y * GFX_ZPITCH + Left) _asm_d = (GFX.ZBuffer + y * GFX_ZPITCH + Left); __typeof__(Right - Left) _asm_c = (Right - Left); __asm__ volatile (\
+ "	ldrb	r0, [%[d]] 		\n"\
+ "71:		\n"\
+ \
+@@ -2801,16 +2796,13 @@ _ROP_##rop##half \
+ "	ldrneb	r0, [%[d], #1]!		\n"\
+ "	bne	71b			\n"\
+ "75:	\n"\
++: [p] "+r" (_asm_p), [d] "+r" (_asm_d), [c] "+r" (_asm_c) \
+ :\
+-:[p] "r" ((uint16 *) (GFX.Screen + y * GFX_PITCH) + Left),\
+- [d] "r" (GFX.ZBuffer + y * GFX_ZPITCH + Left),\
+  [zdelta] "r" (GFX.DepthDelta),\
+  [back] "r" (back),\
+  [delta] "r" (GFX.Delta << 1),\
+- [fixedcolour] "r" (fixedcolour_c),\
+- [c] "r" (Right - Left) \
+-: "r0", "r1", "cc"\
+-);
++ [fixedcolour] "r" (fixedcolour_c): "r0", "r1", "cc", "memory"\
++); }
+                if (GFX.r2131 & 0x80)
+                {
+                   if (GFX.r2131 & 0x40)
+@@ -2841,7 +2833,7 @@ _ROP_##rop##half \
+                      // copy the sub-screen to the main screen
+                      // or fill it with the back-drop colour if the
+                      // sub-screen is clear.
+-                     __asm__ volatile(
++                     { __typeof__((uint16*)(GFX.Screen + y * GFX_PITCH) + Left) _asm_p = ((uint16*)(GFX.Screen + y * GFX_PITCH) + Left); __typeof__(GFX.ZBuffer + y * GFX_ZPITCH + Left) _asm_d = (GFX.ZBuffer + y * GFX_ZPITCH + Left); __typeof__(Right - Left) _asm_c = (Right - Left); __asm__ volatile(
+                         "	ldrb	r0, [%[d]] 		\n"
+                         "31:		\n"
+ 
+@@ -2861,17 +2853,14 @@ _ROP_##rop##half \
+                         "	ldrneb	r0, [%[d], #1]!		\n"
+                         "	bne	31b			\n"
+                         "	\n"
++                        : [p] "+r" (_asm_p), [d] "+r" (_asm_d), [c] "+r" (_asm_c) 
+                         :
+-                        :[p] "r"((uint16*)(GFX.Screen + y * GFX_PITCH) + Left),
+-                        [d] "r"(GFX.ZBuffer + y * GFX_ZPITCH + Left),
+                         [zdelta] "r"(GFX.DepthDelta),
+                         [back] "r"(back),
+                         [delta] "r"(GFX.Delta << 1),
+-                        [fixedcolour] "r"(GFX.FixedColour),
+-                        [c] "r"(Right - Left)
+-                        : "r0", "r1", "cc"
++                        [fixedcolour] "r"(GFX.FixedColour): "r0", "r1", "cc", "memory"
+ 
+-                     );
++                     ); }
+ 
+                   }
+                }
+@@ -2901,7 +2890,7 @@ _ROP_##rop##half \
+                   uint32 Left = pClip->Left [b][5];
+                   uint32 Right = pClip->Right [b][5];
+                   if (Left >= Right) continue;
+-                  __asm__ volatile(
++                  { __typeof__((uint16*)(GFX.Screen + y * GFX_PITCH) + Left) _asm_p = ((uint16*)(GFX.Screen + y * GFX_PITCH) + Left); __typeof__(GFX.ZBuffer + y * GFX_ZPITCH + Left) _asm_d = (GFX.ZBuffer + y * GFX_ZPITCH + Left); __typeof__(Right - Left) _asm_c = (Right - Left); __asm__ volatile(
+ 
+                      "	tst	%[c], #1		\n"
+                      "	bne	21f			\n"
+@@ -2928,14 +2917,11 @@ _ROP_##rop##half \
+                      "	subs	%[c], %[c], #2		\n"
+                      "	bhi	21b			\n"
+                      "22:	\n"
++                     : [p] "+r" (_asm_p), [d] "+r" (_asm_d), [c] "+r" (_asm_c) 
+                      :
+-                     :[p] "r"((uint16*)(GFX.Screen + y * GFX_PITCH) + Left),
+-                     [d] "r"(GFX.ZBuffer + y * GFX_ZPITCH + Left),
+-                     [back] "r"(back),
+-                     [c] "r"(Right - Left)
+-                     : "r0", "r1", "cc"
++                     [back] "r"(back): "r0", "r1", "cc", "memory"
+ 
+-                  );
++                  ); }
+                }
+             }
+          }
+@@ -2943,7 +2929,7 @@ _ROP_##rop##half \
+          {
+             DBG("Copying SubScreen with no clipping...\n");
+ 
+-            __asm__ volatile(
++            { __typeof__(GFX.Screen + starty * GFX_PITCH) _asm_p = (GFX.Screen + starty * GFX_PITCH); __typeof__(GFX.ZBuffer + starty * GFX_ZPITCH) _asm_d = (GFX.ZBuffer + starty * GFX_ZPITCH); __typeof__(endy - starty + 1) _asm_lines = (endy - starty + 1); __asm__ volatile(
+                "@ -- SubScreen clear			\n"
+                "1113:		\n"
+                "	mov	r1, #(256/8)		\n"
+@@ -2988,13 +2974,10 @@ _ROP_##rop##half \
+                "	add	%[d], %[d], #(320-256)	\n"
+                "	bne	1113b			\n"
+                "1114:"
++               : [p] "+r" (_asm_p), [d] "+r" (_asm_d), [lines] "+r" (_asm_lines) 
+                :
+-               :[p] "r"(GFX.Screen + starty * GFX_PITCH),
+-               [d] "r"(GFX.ZBuffer + starty * GFX_ZPITCH),
+-               [back] "r"(back),
+-               [lines] "r"(endy - starty + 1)
+-               : "r0", "r1", "cc"
+-            );
++               [back] "r"(back): "r0", "r1", "cc", "memory"
++            ); }
+          }
+       }
+ 
+@@ -3037,7 +3020,7 @@ _ROP_##rop##half \
+                   int width = IPPU.Clip [0].Right [c][5] - IPPU.Clip [0].Left [c][5];
+                   if (width <= 0) continue;
+ 
+-                  __asm__ volatile(
++                  { __typeof__(((uint16*)(GFX.SubScreen + y * GFX_PITCH)) + IPPU.Clip [0].Left [c][5]) _asm_p = (((uint16*)(GFX.SubScreen + y * GFX_PITCH)) + IPPU.Clip [0].Left [c][5]); __asm__ volatile(
+                      "    mov     r0, %[back]		\n"
+                      "    subs    %[width], %[width], #8	\n"
+                      "    bmi     2f				\n"
+@@ -3061,11 +3044,9 @@ _ROP_##rop##half \
+                      "    tst     %[width], #4		\n"
+                      "    stmia   %[p]!, {r0, %[back]}\n"
+ 
+-                     : [width] "+r"(width)
+-                     : [back] "r"(back | (back << 16)),
+-                     [p] "r"(((uint16*)(GFX.SubScreen + y * GFX_PITCH)) + IPPU.Clip [0].Left [c][5])
+-                     : "r0", "r1", "r2", "cc"
+-                  );
++                     : [width] "+r"(width), [p] "+r" (_asm_p)
++                     : [back] "r"(back | (back << 16)): "r0", "r1", "r2", "cc", "memory"
++                  ); }
+                   //}
+                }
+             }
+diff --git a/src/mode7.c b/src/mode7.c
+index ba22898..4ddb3a2 100644
+--- a/src/mode7.c
++++ b/src/mode7.c
+@@ -138,7 +138,7 @@ void DrawBGMode7Background16R3(uint8* Screen, int bg, int depth)
+ 
+          if (dir == 1)
+          {
+-            __asm__ volatile(
++            { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __typeof__(d) _asm_d = (d); __typeof__(xx3) _asm_xx3 = (xx3); __asm__ volatile(
+                "1:						\n"
+                "	ldrb	r0, [%[d]]			\n"
+                "	mov	r3, %[AA], asr #18		\n"
+@@ -176,9 +176,9 @@ void DrawBGMode7Background16R3(uint8* Screen, int bg, int depth)
+                "	bne	1b				\n"
+                "	b	3f				\n"
+                "2:						\n"
+-               //"   and   r1, %[yy3], #7       \n"
++               
+                "	and	r0, %[xx3], #7			\n"
+-               //"   mov   r3, r1, lsl #4          \n"
++               
+                "	add	r3, %[yy3], r0, lsl #1 		\n"
+                "						\n"
+                "	add	r3, %[VRAM], r3			\n"
+@@ -198,26 +198,20 @@ void DrawBGMode7Background16R3(uint8* Screen, int bg, int depth)
+                "	subs	%[x], %[x], #1			\n"
+                "	bne	1b				\n"
+                "3:						\n"
++               : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p), [d] "+r" (_asm_d), [xx3] "+r" (_asm_xx3) 
+                :
+-               : [x] "r"(Right - Left),
+-               [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-               [CC] "r"(l->MatrixC * (startx + xx) + DD),
+                [daa] "m"(aa),
+                [dcc] "m"(cc),
+                [VRAM] "r"(Memory.VRAM),
+                [colors] "r"(GFX.ScreenColors),
+-               [p] "r"(p),
+-               [d] "r"(d),
+                [depth] "r"(depth),
+-               //[dir] "r" (dir),
+-               [yy3] "r"(yy3),
+-               [xx3] "r"(xx3)
+-               : "r0", "r1", "r3", "cc"
+-            );
++               
++               [yy3] "r"(yy3): "r0", "r1", "r3", "cc", "memory"
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __typeof__(d) _asm_d = (d); __typeof__(xx3) _asm_xx3 = (xx3); __asm__ volatile(
+                "1:						\n"
+                "	ldrb	r0, [%[d]]			\n"
+                "	mov	r3, %[AA], asr #18		\n"
+@@ -255,9 +249,9 @@ void DrawBGMode7Background16R3(uint8* Screen, int bg, int depth)
+                "	bne	1b				\n"
+                "	b	3f				\n"
+                "2:						\n"
+-               //"   and   r1, %[yy3], #7       \n"
++               
+                "	and	r0, %[xx3], #7			\n"
+-               //"   mov   r3, r1, lsl #4          \n"
++               
+                "	add	r3, %[yy3], r0, lsl #1 		\n"
+                "						\n"
+                "	add	r3, %[VRAM], r3			\n"
+@@ -277,22 +271,16 @@ void DrawBGMode7Background16R3(uint8* Screen, int bg, int depth)
+                "	subs	%[x], %[x], #1			\n"
+                "	bne	1b				\n"
+                "3:						\n"
++               : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p), [d] "+r" (_asm_d), [xx3] "+r" (_asm_xx3) 
+                :
+-               : [x] "r"(Right - Left),
+-               [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-               [CC] "r"(l->MatrixC * (startx + xx) + DD),
+                [daa] "m"(aa),
+                [dcc] "m"(cc),
+                [VRAM] "r"(Memory.VRAM),
+                [colors] "r"(GFX.ScreenColors),
+-               [p] "r"(p),
+-               [d] "r"(d),
+                [depth] "r"(depth),
+-               //[dir] "r" (dir),
+-               [yy3] "r"(yy3),
+-               [xx3] "r"(xx3)
+-               : "r0", "r1", "r3", "cc"
+-            );
++               
++               [yy3] "r"(yy3): "r0", "r1", "r3", "cc", "memory"
++            ); }
+          }
+       }
+    }
+@@ -374,7 +362,7 @@ void DrawBGMode7Background16R1R2(uint8* Screen, int bg, int depth)
+             aa = l->MatrixA;
+             cc = l->MatrixC;
+          }
+-         __asm__ volatile(
++         { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __typeof__(d) _asm_d = (d); __asm__ volatile(
+             "1:						\n"
+             "	ldrb	r0, [%[d]]			\n"
+             "	mov	r3, %[AA], asr #18		\n"
+@@ -421,21 +409,17 @@ void DrawBGMode7Background16R1R2(uint8* Screen, int bg, int depth)
+             "	subs	%[x], %[x], #1			\n"
+             "	bne	1b				\n"
+             "3:						\n"
++            : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p), [d] "+r" (_asm_d) 
+             :
+-            : [x] "r"(Right - Left),
+-            [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-            [CC] "r"(l->MatrixC * (startx + xx) + DD),
+             [daa] "r"(aa),
+             [dcc] "r"(cc),
+             [VRAM] "r"(Memory.VRAM),
+             [colors] "r"(GFX.ScreenColors),
+-            [p] "r"(p),
+-            [d] "r"(d),
+             [depth] "r"(depth),
+             [AndByX] "m"(AndByX),
+             [AndByY] "m"(AndByY)
+-            : "r0", "r1", "r3", "cc"
+-         );
++            : "r0", "r1", "r3", "cc", "memory"
++         ); }
+       }
+    }
+ }
+@@ -521,11 +505,11 @@ void DrawBGMode7Background16R0(uint8* Screen, int bg, int depth)
+             aa = l->MatrixA;
+             cc = l->MatrixC;
+          }
+-         __asm__ volatile(
++         { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __typeof__(d) _asm_d = (d); __asm__ volatile(
+             "	b	1f				\n"
+-            //"7:                \n" // AndByX
+-            //"   .word (0x3ff << 1)                    \n"
+-            "8:						\n" // AndByY
++            
++            
++            "8:						\n" 
+             "	.word	(0x3ff << 4)                    \n"
+             "						\n"
+             "1:						\n"
+@@ -534,7 +518,7 @@ void DrawBGMode7Background16R0(uint8* Screen, int bg, int depth)
+             "	and	r1, r3, %[CC], asr #4		\n"
+             "	cmp	%[depth], r0			\n"
+             "	bls	2f				\n"
+-            //"   ldr   r0, 7b            \n"
++            
+             "	mov	r0, r3, asr #3			\n"
+             "	and	r3, r1, #0x7f			\n"
+             "	and	r0, r0, %[AA], asr #7		\n"
+@@ -563,19 +547,15 @@ void DrawBGMode7Background16R0(uint8* Screen, int bg, int depth)
+             "	add	%[d], %[d], #1			\n"
+             "	subs	%[x], %[x], #1			\n"
+             "	bne	1b				\n"
++            : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p), [d] "+r" (_asm_d) 
+             :
+-            : [x] "r"(Right - Left),
+-            [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-            [CC] "r"(l->MatrixC * (startx + xx) + DD),
+             [daa] "r"(aa),
+             [dcc] "r"(cc),
+             [VRAM] "r"(Memory.VRAM),
+             [colors] "r"(GFX.ScreenColors),
+-            [p] "r"(p),
+-            [d] "r"(d),
+             [depth] "r"(depth)
+-            : "r0", "r1", "r3", "cc"
+-         );
++            : "r0", "r1", "r3", "cc", "memory"
++         ); }
+ 
+       }
+    }
+diff --git a/src/mode7_t.h b/src/mode7_t.h
+index 0ee311f..a330c15 100644
+--- a/src/mode7_t.h
++++ b/src/mode7_t.h
+@@ -194,7 +194,7 @@ static void DrawBGMode7Background16R3(uint8* Screen, int bg, int depth)
+         [depth] "r" (depth),\
+         [yy3] "m" (yy3), \
+         [fixedcolour] "m" (fixedColour)\
+-      : "r0", "r1", "r3", "cc"\
++      : "r0", "r1", "r3", "cc", "memory"\
+       );
+ 
+          if (!PPU.Mode7HFlip)
+@@ -320,9 +320,9 @@ static void DrawBGMode7Background16R1R2(uint8* Screen, int bg, int depth)
+             "	add	r3, r3, r0			\n"
+             "						\n"
+             "	ldrb	r0, [r3, #1]			\n"
+-            "	mov	r1, #0x13000			\n" // R1 = ZDELTA
++            "	mov	r1, #0x13000			\n" 
+             "	ldrb	r3, [%[d], r1]			\n"
+-            //    "  ldrb  r3, [%[d], %[zdelta]]      \n"
++            
+             "	movs	r0, r0, lsl #2			\n"
+             "	beq	2f				\n"
+             "	strb	%[depth], [%[d]]		\n"
+@@ -339,9 +339,9 @@ static void DrawBGMode7Background16R1R2(uint8* Screen, int bg, int depth)
+             "11:						\n"
+             "	strh	r1, [%[p]]			\n"
+             "2:						\n"
+-            //"   ldr   r0, %[dcc]        \n"
++            
+             "	add	%[AA], %[AA], %[daa]		\n"
+-            //"   add   %[CC], %[CC], r0     \n"
++            
+             "	add	%[CC], %[CC], %[dcc]		\n"
+             "	add	%[p], %[p], #2			\n"
+             "	subs	%[x], %[x], #1			\n"
+@@ -356,12 +356,12 @@ static void DrawBGMode7Background16R1R2(uint8* Screen, int bg, int depth)
+             [VRAM] "r"(Memory.VRAM),
+             [colors] "r"(GFX.ScreenColors),
+             [depth] "r"(depth),
+-            //[zdelta] "r" (GFX.DepthDelta),
+-            //[delta] "r" (GFX.Delta << 1),
++            
++            
+             [fixedcolour] "m"(fixedColour),
+             [AndByX] "m"(AndByX),
+             [AndByY] "m"(AndByY)
+-            : "r0", "r1", "r3", "cc"
++            : "r0", "r1", "r3", "cc", "memory"
+          );
+       }
+    }
+@@ -473,7 +473,7 @@ static void DrawBGMode7Background16R0(uint8* Screen, int bg, int depth)
+             "	add	r3, r3, r0, asr #3		\n"
+             "						\n"
+             "	ldrb	r0, [r3, #1]			\n"
+-            "	mov	r1, #0x13000			\n" // r1 = ZDELTA
++            "	mov	r1, #0x13000			\n" 
+             "	ldrb	r3, [%[d], r1]			\n"
+             "	movs	r0, r0, lsl #2			\n"
+             "	beq	2f				\n"
+@@ -507,12 +507,12 @@ static void DrawBGMode7Background16R0(uint8* Screen, int bg, int depth)
+             [dcc] "r"(cc),
+             [VRAM] "r"(Memory.VRAM),
+             [colors] "r"(GFX.ScreenColors),
+-            //[zdelta] "r" (GFX.DepthDelta),
+-            //[delta] "r" (GFX.Delta << 1),
++            
++            
+             [fixedcolour] "m"(fixedColour),
+             [depth] "r"(depth),
+             [AndByY] "m"(AndByY)
+-            : "r0", "r1", "r3", "cc"
++            : "r0", "r1", "r3", "cc", "memory"
+          );
+ 
+       }
+diff --git a/src/mode7new.c b/src/mode7new.c
+index 11e9352..d51820d 100644
+--- a/src/mode7new.c
++++ b/src/mode7new.c
+@@ -186,8 +186,8 @@ void DrawBGMode7Background16NewR3(uint8* Screen)
+                [dcc] "r"(cc),
+                [VRAM] "r"(Memory.VRAM),
+                [colors] "r"(GFX.ScreenColors)
+-               //[dir] "r" (dir)
+-               : "r0", "r1", "r3", "cc"
++               
++               : "r0", "r1", "r3", "cc", "memory"
+             );
+          }
+          else
+@@ -249,8 +249,8 @@ void DrawBGMode7Background16NewR3(uint8* Screen)
+                [dcc] "r"(cc),
+                [VRAM] "r"(Memory.VRAM),
+                [colors] "r"(GFX.ScreenColors)
+-               //[dir] "r" (dir)
+-               : "r0", "r1", "r3", "cc"
++               
++               : "r0", "r1", "r3", "cc", "memory"
+             );
+          }
+       }
+@@ -326,7 +326,7 @@ void DrawBGMode7Background16NewR1R2(uint8* Screen)
+             aa = l->MatrixA;
+             cc = l->MatrixC;
+          }
+-         __asm__ volatile(
++         { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __asm__ volatile(
+             "1:						\n"
+             "	mov	r3, %[AA], asr #18		\n"
+             "	orrs	r3, r3, %[CC], asr #18		\n"
+@@ -365,19 +365,16 @@ void DrawBGMode7Background16NewR1R2(uint8* Screen)
+             "	subs	%[x], %[x], #1			\n"
+             "	bne	1b				\n"
+             "3:						\n"
++            : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p) 
+             :
+-            : [x] "r"(Right - Left),
+-            [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-            [CC] "r"(l->MatrixC * (startx + xx) + DD),
+             [daa] "r"(aa),
+             [dcc] "r"(cc),
+             [VRAM] "r"(Memory.VRAM),
+             [colors] "r"(GFX.ScreenColors),
+-            [p] "r"(p),
+             [AndByX] "r"(AndByX),
+             [AndByY] "r"(AndByY)
+-            : "r0", "r1", "r3", "cc"
+-         );
++            : "r0", "r1", "r3", "cc", "memory"
++         ); }
+       }
+    }
+ }
+@@ -461,7 +458,7 @@ void DrawBGMode7Background16NewR0(uint8* Screen)
+             aa = l->MatrixA;
+             cc = l->MatrixC;
+          }
+-         __asm__ volatile(
++         { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __asm__ volatile(
+             "						\n"
+             "1:						\n"
+             "	and	r1, %[AndByY], %[CC], asr #4	\n"
+@@ -489,19 +486,16 @@ void DrawBGMode7Background16NewR0(uint8* Screen)
+             "						\n"
+             "	subs	%[x], %[x], #1			\n"
+             "	bne	1b				\n"
++            : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p) 
+             :
+-            : [x] "r"(Right - Left),
+-            [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-            [CC] "r"(l->MatrixC * (startx + xx) + DD),
+             [daa] "r"(aa),
+             [dcc] "r"(cc),
+             [VRAM] "r"(Memory.VRAM),
+             [colors] "r"(GFX.ScreenColors),
+-            [p] "r"(p),
+             [AndByX] "r"(0x3ff << 1),
+             [AndByY] "r"(0x3ff << 4)
+-            : "r0", "r1", "r3", "cc"
+-         );
++            : "r0", "r1", "r3", "cc", "memory"
++         ); }
+ 
+       }
+    }
+diff --git a/src/mode7prio.c b/src/mode7prio.c
+index fa30dc8..d9a33d7 100644
+--- a/src/mode7prio.c
++++ b/src/mode7prio.c
+@@ -133,7 +133,7 @@ void DrawBGMode7Background16PrioR3(uint8* Screen, int bg)
+ 
+          if (dir == 1)
+          {
+-            __asm__ volatile(
++            { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __typeof__(d) _asm_d = (d); __typeof__(startx + HOffset) _asm_xx3 = (startx + HOffset); __asm__ volatile(
+                "1:						\n"
+                "	mov	r3, %[AA], lsr #18		\n"
+                "	orrs	r3, r3, %[CC], lsr #18		\n"
+@@ -209,26 +209,20 @@ void DrawBGMode7Background16PrioR3(uint8* Screen, int bg)
+                "	subs	%[x], %[x], #1			\n"
+                "	bne	1b				\n"
+                "3:						\n"
++               : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p), [d] "+r" (_asm_d), [xx3] "+r" (_asm_xx3) 
+                :
+-               : [x] "r"(Right - Left),
+-               [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-               [CC] "r"(l->MatrixC * (startx + xx) + DD),
+                [daa] "m"(aa),
+                [dcc] "m"(cc),
+                [VRAM] "r"(Memory.VRAM),
+                [colors] "r"(GFX.ScreenColors),
+-               [p] "r"(p),
+-               [d] "r"(d),
+                [depth] "r"(depth),
+-               //[dir] "r" (dir),
+-               [yy3] "r"(yy + CentreY),
+-               [xx3] "r"(startx + HOffset)
+-               : "r0", "r1", "r3", "cc"
+-            );
++               
++               [yy3] "r"(yy + CentreY): "r0", "r1", "r3", "cc", "memory"
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __typeof__(d) _asm_d = (d); __typeof__(startx + HOffset) _asm_xx3 = (startx + HOffset); __asm__ volatile(
+                "1:						\n"
+                "	mov	r3, %[AA], lsr #18		\n"
+                "	orrs	r3, r3, %[CC], lsr #18		\n"
+@@ -304,22 +298,16 @@ void DrawBGMode7Background16PrioR3(uint8* Screen, int bg)
+                "	subs	%[x], %[x], #1			\n"
+                "	bne	1b				\n"
+                "3:						\n"
++               : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p), [d] "+r" (_asm_d), [xx3] "+r" (_asm_xx3) 
+                :
+-               : [x] "r"(Right - Left),
+-               [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-               [CC] "r"(l->MatrixC * (startx + xx) + DD),
+                [daa] "m"(aa),
+                [dcc] "m"(cc),
+                [VRAM] "r"(Memory.VRAM),
+                [colors] "r"(GFX.ScreenColors),
+-               [p] "r"(p),
+-               [d] "r"(d),
+                [depth] "r"(depth),
+-               //[dir] "r" (dir),
+-               [yy3] "r"(yy + CentreY),
+-               [xx3] "r"(startx + HOffset)
+-               : "r0", "r1", "r3", "cc"
+-            );
++               
++               [yy3] "r"(yy + CentreY): "r0", "r1", "r3", "cc", "memory"
++            ); }
+          }
+       }
+    }
+@@ -402,7 +390,7 @@ void DrawBGMode7Background16PrioR1R2(uint8* Screen, int bg)
+             aa = l->MatrixA;
+             cc = l->MatrixC;
+          }
+-         __asm__ volatile(
++         { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __typeof__(d) _asm_d = (d); __asm__ volatile(
+             "1:						\n"
+             "	mov	r3, %[AA], lsr #18		\n"
+             "	orrs	r3, r3, %[CC], lsr #18		\n"
+@@ -453,21 +441,17 @@ void DrawBGMode7Background16PrioR1R2(uint8* Screen, int bg)
+             "	subs	%[x], %[x], #1			\n"
+             "	bne	1b				\n"
+             "3:						\n"
++            : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p), [d] "+r" (_asm_d) 
+             :
+-            : [x] "r"(Right - Left),
+-            [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-            [CC] "r"(l->MatrixC * (startx + xx) + DD),
+             [daa] "r"(aa),
+             [dcc] "r"(cc),
+             [VRAM] "r"(Memory.VRAM),
+             [colors] "r"(GFX.ScreenColors),
+-            [p] "r"(p),
+-            [d] "r"(d),
+             [depth] "r"(depth),
+             [AndByX] "m"(AndByX),
+             [AndByY] "m"(AndByY)
+-            : "r0", "r1", "r3", "cc"
+-         );
++            : "r0", "r1", "r3", "cc", "memory"
++         ); }
+       }
+    }
+ }
+@@ -549,11 +533,11 @@ void DrawBGMode7Background16PrioR0(uint8* Screen, int bg)
+             aa = l->MatrixA;
+             cc = l->MatrixC;
+          }
+-         __asm__ volatile(
++         { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __typeof__(d) _asm_d = (d); __asm__ volatile(
+             "	b	1f				\n"
+-            "7:						\n" // AndByX
++            "7:						\n" 
+             "	.word	(0x3ff << 1)                    \n"
+-            "8:						\n" // AndByY
++            "8:						\n" 
+             "	.word	(0x3ff << 4)                    \n"
+             "						\n"
+             "1:						\n"
+@@ -594,19 +578,15 @@ void DrawBGMode7Background16PrioR0(uint8* Screen, int bg)
+             "	add	%[d], %[d], #1			\n"
+             "	subs	%[x], %[x], #1			\n"
+             "	bne	1b				\n"
++            : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p), [d] "+r" (_asm_d) 
+             :
+-            : [x] "r"(Right - Left),
+-            [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-            [CC] "r"(l->MatrixC * (startx + xx) + DD),
+             [daa] "r"(aa),
+             [dcc] "r"(cc),
+             [VRAM] "r"(Memory.VRAM),
+             [colors] "r"(GFX.ScreenColors),
+-            [p] "r"(p),
+-            [d] "r"(d),
+             [depth] "r"(depth)
+-            : "r0", "r1", "r3", "cc"
+-         );
++            : "r0", "r1", "r3", "cc", "memory"
++         ); }
+ 
+       }
+    }
+diff --git a/src/mode7prio_t.h b/src/mode7prio_t.h
+index 06794f2..ad88f5d 100644
+--- a/src/mode7prio_t.h
++++ b/src/mode7prio_t.h
+@@ -97,7 +97,7 @@ static void DrawBGMode7Background16R3(uint8* Screen, int bg)
+ 
+          xx3 = (startx + HOffset);
+ 
+-         __asm__ volatile(
++         { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __typeof__(d-1) _asm_d = (d-1); __typeof__(xx3) _asm_xx3 = (xx3); __asm__ volatile(
+             "1:						\n"
+             "	mov	r3, %[AA], asr #18		\n"
+             "	orrs	r3, r3, %[CC], asr #18		\n"
+@@ -126,7 +126,7 @@ static void DrawBGMode7Background16R3(uint8* Screen, int bg)
+ 
+             "	strb	r1, [%[d]]		\n"
+ 
+-            "	mov	r1, #0x13000			\n" // R1 = ZDELTA
++            "	mov	r1, #0x13000			\n" 
+             "	ldrb	r3, [%[d], r1]			\n"
+             "	ldr	r1, [%[colors], r0, lsl #2]	\n"
+ 
+@@ -142,7 +142,7 @@ static void DrawBGMode7Background16R3(uint8* Screen, int bg)
+ 
+             "	ldr	r3, %[dir]			\n"
+             "	ldr	r1, %[daa]			\n"
+-            //"   ldr   r0, %[dcc]        \n"
++            
+             "	add	%[xx3], %[xx3], r3		\n"
+             "	add	%[AA], %[AA], r1		\n"
+             "	add	%[CC], %[CC], %[dcc]		\n"
+@@ -153,8 +153,8 @@ static void DrawBGMode7Background16R3(uint8* Screen, int bg)
+             "2:						\n"
+             "	ldr	r3, %[yy3]			\n"
+             "	and	r0, %[xx3], #7			\n"
+-            //"   and   r1, r3, #7        \n"
+-            //"   mov   r3, r1, lsl #4          \n"
++            
++            
+             "	add	r3, r3, r0, lsl #1 		\n"
+             "						\n"
+             "	add	r3, %[VRAM], r3			\n"
+@@ -169,7 +169,7 @@ static void DrawBGMode7Background16R3(uint8* Screen, int bg)
+ 
+             "	strb	r1, [%[d]]			\n"
+ 
+-            "	mov	r1, #0x13000			\n" // R1 = ZDELTA
++            "	mov	r1, #0x13000			\n" 
+             "	ldrb	r3, [%[d], r1]			\n"
+             "	ldr	r1, [%[colors], r0, lsl #2]	\n"
+ 
+@@ -185,7 +185,7 @@ static void DrawBGMode7Background16R3(uint8* Screen, int bg)
+             "4:						\n"
+             "	ldr	r3, %[dir]			\n"
+             "	ldr	r0, %[daa]			\n"
+-            //"   ldr   r1, %[dcc]        \n"
++            
+             "	add	%[xx3], %[xx3], r3		\n"
+             "	add	%[AA], %[AA], r0		\n"
+             "	add	%[CC], %[CC], %[dcc]		\n"
+@@ -193,25 +193,19 @@ static void DrawBGMode7Background16R3(uint8* Screen, int bg)
+             "	subs	%[x], %[x], #1			\n"
+             "	bne	1b				\n"
+             "3:						\n"
++            : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p), [d] "+r" (_asm_d), [xx3] "+r" (_asm_xx3) 
+             :
+-            : [x] "r"(Right - Left),
+-            [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-            [CC] "r"(l->MatrixC * (startx + xx) + DD),
+             [daa] "m"(aa),
+             [dcc] "r"(cc),
+             [VRAM] "r"(Memory.VRAM),
+             [colors] "r"(GFX.ScreenColors),
+-            [p] "r"(p),
+-            [d] "r"(d-1),
+             [depth] "r"(depth),
+             [dir] "m"(dir),
+             [yy3] "m"(yy3),
+-            //[zdelta] "r" (GFX.DepthDelta),
+-            //[delta] "r" (GFX.Delta << 1),
+-            [fixedcolour] "m"(fixedColour),
+-            [xx3] "r"(xx3)
+-            : "r0", "r1", "r3", "cc"
+-         );
++            
++            
++            [fixedcolour] "m"(fixedColour): "r0", "r1", "r3", "cc", "memory"
++         ); }
+       }
+    }
+ 
+@@ -294,7 +288,7 @@ static void DrawBGMode7Background16R1R2(uint8* Screen, int bg)
+             aa = l->MatrixA;
+             cc = l->MatrixC;
+          }
+-         __asm__ volatile(
++         { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __typeof__(d-1) _asm_d = (d-1); __asm__ volatile(
+             "1:						\n"
+             "	mov	r3, %[AA], asr #18		\n"
+             "	orrs	r3, r3, %[CC], asr #18		\n"
+@@ -329,7 +323,7 @@ static void DrawBGMode7Background16R1R2(uint8* Screen, int bg)
+ 
+             "	strb	r1, [%[d]]			\n"
+ 
+-            "	mov	r1, #0x13000			\n" // R1 = ZDELTA
++            "	mov	r1, #0x13000			\n" 
+             "	ldrb	r3, [%[d], r1]			\n"
+             "	ldr	r1, [%[colors], r0, lsl #2]	\n"
+ 
+@@ -343,30 +337,26 @@ static void DrawBGMode7Background16R1R2(uint8* Screen, int bg)
+             "11:						\n"
+             "	strh	r1, [%[p]]			\n"
+             "2:						\n"
+-            //"   ldr   r0, %[dcc]        \n"
++            
+             "	add	%[AA], %[AA], %[daa]		\n"
+             "	add	%[CC], %[CC], %[dcc]		\n"
+             "	add	%[p], %[p], #2			\n"
+             "	subs	%[x], %[x], #1			\n"
+             "	bne	1b				\n"
++            : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p), [d] "+r" (_asm_d) 
+             :
+-            : [x] "r"(Right - Left),
+-            [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-            [CC] "r"(l->MatrixC * (startx + xx) + DD),
+             [daa] "r"(aa),
+             [dcc] "r"(cc),
+             [VRAM] "r"(Memory.VRAM),
+             [colors] "r"(GFX.ScreenColors),
+-            [p] "r"(p),
+-            [d] "r"(d-1),
+             [depth] "r"(depth),
+-            //[zdelta] "r" (GFX.DepthDelta),
+-            //[delta] "r" (GFX.Delta << 1),
++            
++            
+             [fixedcolour] "m"(fixedColour),
+             [AndByX] "m"(AndByX),
+             [AndByY] "m"(AndByY)
+-            : "r0", "r1", "r3", "cc"
+-         );
++            : "r0", "r1", "r3", "cc", "memory"
++         ); }
+       }
+    }
+ }
+@@ -451,7 +441,7 @@ static void DrawBGMode7Background16R0(uint8* Screen, int bg)
+             aa = l->MatrixA;
+             cc = l->MatrixC;
+          }
+-         __asm__ volatile(
++         { __typeof__(Right - Left) _asm_x = (Right - Left); __typeof__(l->MatrixA * (startx + xx) + BB) _asm_AA = (l->MatrixA * (startx + xx) + BB); __typeof__(l->MatrixC * (startx + xx) + DD) _asm_CC = (l->MatrixC * (startx + xx) + DD); __typeof__(p) _asm_p = (p); __typeof__(d-1) _asm_d = (d-1); __asm__ volatile(
+             "	ldr	r3, %[AndByY]			\n"
+             "1:						\n"
+             "	and	r1, r3, %[CC], asr #4		\n"
+@@ -480,7 +470,7 @@ static void DrawBGMode7Background16R0(uint8* Screen, int bg)
+ 
+             "	strb	r1, [%[d]]			\n"
+ 
+-            "	mov	r1, #0x13000			\n" // R1 = ZDELTA
++            "	mov	r1, #0x13000			\n" 
+             "	ldrb	r3, [%[d], r1]			\n"
+             "	ldr	r1, [%[colors], r0, lsl #2] 	\n"
+ 
+@@ -495,30 +485,26 @@ static void DrawBGMode7Background16R0(uint8* Screen, int bg)
+             "	strh	r1, [%[p]]			\n"
+ 
+             "2:						\n"
+-            //"   ldr   r0, %[dcc]        \n"
++            
+             "	add	%[AA], %[AA], %[daa]		\n"
+             "	add	%[CC], %[CC], %[dcc]		\n"
+             "	add	%[p], %[p], #2			\n"
+             "	subs	%[x], %[x], #1			\n"
+             "	ldrne	r3, %[AndByY]			\n"
+             "	bne	1b				\n"
++            : [x] "+r" (_asm_x), [AA] "+r" (_asm_AA), [CC] "+r" (_asm_CC), [p] "+r" (_asm_p), [d] "+r" (_asm_d) 
+             :
+-            : [x] "r"(Right - Left),
+-            [AA] "r"(l->MatrixA * (startx + xx) + BB),
+-            [CC] "r"(l->MatrixC * (startx + xx) + DD),
+             [daa] "r"(aa),
+             [dcc] "r"(cc),
+             [VRAM] "r"(Memory.VRAM),
+             [colors] "r"(GFX.ScreenColors),
+-            [p] "r"(p),
+-            [d] "r"(d-1),
+-            //[zdelta] "r" (GFX.DepthDelta),
+-            //[delta] "r" (GFX.Delta << 1),
++            
++            
+             [fixedcolour] "m"(fixedColour),
+             [depth] "r"(depth),
+             [AndByY] "m"(AndByY)
+-            : "r0", "r1", "r3", "cc"
+-         );
++            : "r0", "r1", "r3", "cc", "memory"
++         ); }
+ 
+       }
+    }
+diff --git a/src/tile16.c b/src/tile16.c
+index 874d34f..dd3642a 100644
+--- a/src/tile16.c
++++ b/src/tile16.c
+@@ -122,8 +122,7 @@ uint8 ConvertTile8bpp(uint8* pCache, uint32 TileAddr)
+       : [non_zero] "+r"(non_zero),
+       [tp] "+r"(tp),
+       [p] "+r"(p)
+-      :
+-      : "r0", "r1", "r2", "r3", "r4", "cc"
++      : : "r0", "r1", "r2", "r3", "r4", "cc", "memory"
+    );
+ 
+    return (non_zero ? TRUE : BLANK_TILE);
+@@ -160,8 +159,7 @@ uint8 ConvertTile4bpp(uint8* pCache, uint32 TileAddr)
+       : [non_zero] "+r"(non_zero),
+       [tp] "+r"(tp),
+       [p] "+r"(p)
+-      :
+-      : "r0", "r1", "r2", "r3", "r4", "cc"
++      : : "r0", "r1", "r2", "r3", "r4", "cc", "memory"
+    );
+ 
+    return (non_zero ? TRUE : BLANK_TILE);
+@@ -196,8 +194,7 @@ uint8 ConvertTile2bpp(uint8* pCache, uint32 TileAddr)
+       : [non_zero] "+r"(non_zero),
+       [tp] "+r"(tp),
+       [p] "+r"(p)
+-      :
+-      : "r0", "r1", "r2", "r3", "cc"
++      : : "r0", "r1", "r2", "r3", "cc", "memory"
+    );
+ 
+    return (non_zero ? TRUE : BLANK_TILE);
+@@ -498,7 +495,7 @@ void DrawNoZTile16(uint32 Tile, uint32 Offset, uint32 StartLine, uint32 LineCoun
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine) _asm_bp = (pCache + 56 - StartLine); __asm__ volatile(
+             "2:					\n"
+ #define FN(p)  \
+          "	ldrb	r1, [%[bp], #" #p "]		\n"\
+@@ -518,27 +515,22 @@ void DrawNoZTile16(uint32 Tile, uint32 Offset, uint32 StartLine, uint32 LineCoun
+             FN(2)
+             FN(4)
+             FN(6)
+-            // Loop
++            
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [bp] "r"(pCache + 56 - StartLine)
+-            // clobbered
+-            : "r0", "r1", "cc" // r8 & flags
+-         );
++            [colors] "r"(GFX.ScreenColors): "r0", "r1", "cc", "memory" 
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine) _asm_bp = (pCache + 56 - StartLine); __asm__ volatile(
+             "2:					\n"
+ #define FN1(p)  \
+          "	ldrb	r1, [%[bp], #( 7 - " #p ")]	\n"\
+@@ -558,78 +550,63 @@ void DrawNoZTile16(uint32 Tile, uint32 Offset, uint32 StartLine, uint32 LineCoun
+             FN1(2)
+             FN1(4)
+             FN1(6)
+-            // Loop
++            
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [bp] "r"(pCache + 56 - StartLine)
+-            // clobbered
+-            : "r0", "r1", "cc" // r8 & flags
+-         );
++            [colors] "r"(GFX.ScreenColors): "r0", "r1", "cc", "memory" 
++         ); }
+       }
+    }
+    else
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine) _asm_bp = (pCache + StartLine); __asm__ volatile(
+             "2:					\n"
+             FN(0)
+             FN(2)
+             FN(4)
+             FN(6)
+-            // Loop
++            
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [bp] "r"(pCache + StartLine)
+-            // clobbered
+-            : "r0", "r1", "cc" // r8 & flags
+-         );
++            [colors] "r"(GFX.ScreenColors): "r0", "r1", "cc" 
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine) _asm_bp = (pCache + StartLine); __asm__ volatile(
+             "2:					\n"
+             FN1(0)
+             FN1(2)
+             FN1(4)
+             FN1(6)
+-            // Loop
++            
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [bp] "r"(pCache + StartLine)
+-            // clobbered
+-            : "r0", "r1", "cc" // r8 & flags
+-         );
++            [colors] "r"(GFX.ScreenColors): "r0", "r1", "cc" 
++         ); }
+ 
+       }
+    }
+@@ -648,7 +625,7 @@ void DrawTile16(uint32 Tile, uint32 Offset, uint32 StartLine, uint32 LineCount)
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine) _asm_bp = (pCache + 56 - StartLine); __asm__ volatile(
+             "2:					\n"
+ #define FN(p)  \
+          "	ldrb	r9, [%[depth], #" #p "]		\n"\
+@@ -674,28 +651,23 @@ void DrawTile16(uint32 Tile, uint32 Offset, uint32 StartLine, uint32 LineCount)
+             FN(2)
+             FN(4)
+             FN(6)
+-            // Loop
++            
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [bp] "r"(pCache + 56 - StartLine)
+-            // clobbered
+-            : "r9", "r8", "cc" // r8 & flags
+-         );
++            [colors] "r"(GFX.ScreenColors): "r9", "r8", "cc", "memory" 
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine) _asm_bp = (pCache + 56 - StartLine); __asm__ volatile(
+             "2:						\n"
+ #define FN1(p)  \
+          "	ldrb	r9, [%[depth], #" #p "]		\n"\
+@@ -721,81 +693,66 @@ void DrawTile16(uint32 Tile, uint32 Offset, uint32 StartLine, uint32 LineCount)
+             FN1(2)
+             FN1(4)
+             FN1(6)
+-            // Loop
++            
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [bp] "r"(pCache + 56 - StartLine)
+-            // clobbered
+-            : "r9", "r8", "cc" // r8 & flags
+-         );
++            [colors] "r"(GFX.ScreenColors): "r9", "r8", "cc", "memory" 
++         ); }
+       }
+    }
+    else
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine) _asm_bp = (pCache + StartLine); __asm__ volatile(
+             "2:					\n"
+             FN(0)
+             FN(2)
+             FN(4)
+             FN(6)
+-            // Loop
++            
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [bp] "r"(pCache + StartLine)
+-            // clobbered
+-            : "r9", "r8", "cc" // r8 & flags
+-         );
++            [colors] "r"(GFX.ScreenColors): "r9", "r8", "cc" 
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine) _asm_bp = (pCache + StartLine); __asm__ volatile(
+             "2:						\n"
+             FN1(0)
+             FN1(2)
+             FN1(4)
+             FN1(6)
+-            // Loop
++            
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [bp] "r"(pCache + StartLine)
+-            // clobbered
+-            : "r9", "r8", "cc" // r8, r9 & flags
+-         );
++            [colors] "r"(GFX.ScreenColors): "r9", "r8", "cc" 
++         ); }
+ 
+       }
+    }
+@@ -849,114 +806,94 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine + StartPixel) _asm_bp = (pCache + 56 - StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN(0)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine - StartPixel) _asm_bp = (pCache + 56 - StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN1(0)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+       }
+       else
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine + StartPixel) _asm_bp = (pCache + StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN(0)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine - StartPixel) _asm_bp = (pCache + StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN1(0)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+ 
+          }
+       }
+@@ -967,120 +904,100 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine + StartPixel) _asm_bp = (pCache + 56 - StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN(0)
+                FN(1)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine - StartPixel) _asm_bp = (pCache + 56 - StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN1(0)
+                FN1(1)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+       }
+       else
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine + StartPixel) _asm_bp = (pCache + StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN(0)
+                FN(1)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine - StartPixel) _asm_bp = (pCache + StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN1(0)
+                FN1(1)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+ 
+          }
+       }
+@@ -1092,124 +1009,104 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine + StartPixel) _asm_bp = (pCache + 56 - StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN(0)
+                FN(1)
+                FN(2)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine - StartPixel) _asm_bp = (pCache + 56 - StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN1(0)
+                FN1(1)
+                FN1(2)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+       }
+       else
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine + StartPixel) _asm_bp = (pCache + StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN(0)
+                FN(1)
+                FN(2)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine - StartPixel) _asm_bp = (pCache + StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN1(0)
+                FN1(1)
+                FN1(2)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+ 
+          }
+       }
+@@ -1221,128 +1118,108 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine + StartPixel) _asm_bp = (pCache + 56 - StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN(0)
+                FN(1)
+                FN(2)
+                FN(3)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine - StartPixel) _asm_bp = (pCache + 56 - StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN1(0)
+                FN1(1)
+                FN1(2)
+                FN1(3)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+       }
+       else
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine + StartPixel) _asm_bp = (pCache + StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN(0)
+                FN(1)
+                FN(2)
+                FN(3)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine - StartPixel) _asm_bp = (pCache + StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN1(0)
+                FN1(1)
+                FN1(2)
+                FN1(3)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+ 
+          }
+       }
+@@ -1354,7 +1231,7 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine + StartPixel) _asm_bp = (pCache + 56 - StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN(0)
+@@ -1362,31 +1239,26 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+                FN(2)
+                FN(3)
+                FN(4)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine - StartPixel) _asm_bp = (pCache + 56 - StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN1(0)
+@@ -1394,92 +1266,77 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+                FN1(2)
+                FN1(3)
+                FN1(4)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+       }
+       else
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine + StartPixel) _asm_bp = (pCache + StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN(0)
+                FN(1)
+                FN(2)
+                FN(3)
+                FN(4)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine - StartPixel) _asm_bp = (pCache + StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN1(0)
+                FN1(1)
+                FN1(2)
+                FN1(3)
+                FN1(4)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+ 
+          }
+       }
+@@ -1491,7 +1348,7 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine + StartPixel) _asm_bp = (pCache + 56 - StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN(0)
+@@ -1500,31 +1357,26 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+                FN(3)
+                FN(4)
+                FN(5)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine - StartPixel) _asm_bp = (pCache + 56 - StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN1(0)
+@@ -1533,34 +1385,29 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+                FN1(3)
+                FN1(4)
+                FN1(5)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+       }
+       else
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine + StartPixel) _asm_bp = (pCache + StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN(0)
+                FN(1)
+@@ -1568,31 +1415,26 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+                FN(3)
+                FN(4)
+                FN(5)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine - StartPixel) _asm_bp = (pCache + StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN1(0)
+                FN1(1)
+@@ -1600,27 +1442,22 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+                FN1(3)
+                FN1(4)
+                FN1(5)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+ 
+          }
+       }
+@@ -1632,7 +1469,7 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine + StartPixel) _asm_bp = (pCache + 56 - StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN(0)
+@@ -1642,31 +1479,26 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+                FN(4)
+                FN(5)
+                FN(6)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine - StartPixel) _asm_bp = (pCache + 56 - StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+ 
+                FN1(0)
+@@ -1676,34 +1508,29 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+                FN1(4)
+                FN1(5)
+                FN1(6)
+-               // Loop
++               
+                "1:						\n"
+                "	sub	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + 56 - StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+       }
+       else
+       {
+          if (!(Tile & H_FLIP))
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine + StartPixel) _asm_bp = (pCache + StartLine + StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN(0)
+                FN(1)
+@@ -1712,31 +1539,26 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+                FN(4)
+                FN(5)
+                FN(6)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine + StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+          }
+          else
+          {
+-            __asm__ volatile(
++            { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine - StartPixel) _asm_bp = (pCache + StartLine - StartPixel); __asm__ volatile(
+                "2:					\n"
+                FN1(0)
+                FN1(1)
+@@ -1745,27 +1567,22 @@ void DrawClippedTile16(uint32 Tile, uint32 Offset,
+                FN1(4)
+                FN1(5)
+                FN1(6)
+-               // Loop
++               
+                "1:						\n"
+                "	add	%[bp], %[bp], #8		\n"
+                "	add	%[screen], %[screen], #640	\n"
+                "	add	%[depth], %[depth], #320	\n"
+                "	subs 	%[lcount], %[lcount], #1	\n"
+                "	bne	2b"
+-               // output
+-               :  // none
+-               // input
+-               : [lcount] "r"(LineCount),
++               
++               : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++               
++               :
+                [gfx_z1] "r"(GFX.Z1),
+                [gfx_z2] "r"(GFX.Z2),
+-               [screen] "r"((uint16*) GFX.S + Offset),
+                [colors] "r"(GFX.ScreenColors),
+-               [depth] "r"(GFX.DB + Offset),
+-               [width] "r"(Width),
+-               [bp] "r"(pCache + StartLine - StartPixel)
+-               // clobbered
+-               : "r9", "r8", "cc" // r9 & flags
+-            );
++               [width] "r"(Width): "r9", "r8", "cc" 
++            ); }
+ 
+          }
+       }
+diff --git a/src/tile16_t.h b/src/tile16_t.h
+index 3fcdcf3..8b003dc 100644
+--- a/src/tile16_t.h
++++ b/src/tile16_t.h
+@@ -82,7 +82,7 @@ DEC_DRAWNOZ(ROPNAME)
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:					\n"
+ 
+             ROW("#8")
+@@ -92,25 +92,23 @@ DEC_DRAWNOZ(ROPNAME)
+             "	add	%[depth], %[depth], #(320-8)	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+             [delta] "r"(GFX.Delta << 1),
+             [fixedcolour] "r"(GFX.FixedColour),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + 56 - StartLine)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:						\n"
+             ROW1("#8")
+ 
+@@ -118,28 +116,27 @@ DEC_DRAWNOZ(ROPNAME)
+             "	add	%[depth], %[depth], #(320-8)	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+             [delta] "r"(GFX.Delta << 1),
+             [fixedcolour] "r"(GFX.FixedColour),
+             [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + 56 - StartLine + 7)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+       }
+    }
+    else
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:					\n"
+             ROW("#8")
+ 
+@@ -147,25 +144,24 @@ DEC_DRAWNOZ(ROPNAME)
+             "	add	%[depth], %[depth], #(320-8)	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+             [delta] "r"(GFX.Delta << 1),
+             [fixedcolour] "r"(GFX.FixedColour),
+             [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + StartLine)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:						\n"
+             ROW1("#8")
+ 
+@@ -175,21 +171,19 @@ DEC_DRAWNOZ(ROPNAME)
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+ 
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+             [delta] "r"(GFX.Delta << 1),
+             [fixedcolour] "r"(GFX.FixedColour),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + StartLine + 7)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+ 
+       }
+    }
+@@ -279,7 +273,7 @@ DEC_DRAW(ROPNAME)
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:					\n"
+ 
+             ROW("#8")
+@@ -289,25 +283,23 @@ DEC_DRAW(ROPNAME)
+             "	add	%[depth], %[depth], #(320-8)	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(GFX.FixedColour),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + 56 - StartLine)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:						\n"
+             ROW1("#8")
+ 
+@@ -315,28 +307,27 @@ DEC_DRAW(ROPNAME)
+             "	add	%[depth], %[depth], #(320-8)	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(GFX.FixedColour),
+             [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + 56 - StartLine + 7)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+       }
+    }
+    else
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:					\n"
+             ROW("#8")
+ 
+@@ -344,25 +335,24 @@ DEC_DRAW(ROPNAME)
+             "	add	%[depth], %[depth], #(320-8)	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(GFX.FixedColour),
+             [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + StartLine)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:						\n"
+             ROW1("#8")
+ 
+@@ -372,21 +362,19 @@ DEC_DRAW(ROPNAME)
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+ 
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(GFX.FixedColour),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + StartLine + 7)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+ 
+       }
+    }
+@@ -404,144 +392,124 @@ DEC_DRAWCLIPPED(ROPNAME)
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __typeof__(pCache + 56 - StartLine + StartPixel) _asm_bp = (pCache + 56 - StartLine + StartPixel); __asm__ volatile(
+             "2:					\n"
+ 
+             ROW("%[width]")
+ 
+-            // Loop
++            
+             "1:						\n"
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+-            // --
++            
+             "	sub	%[bp], %[bp], %[width]		\n"
+             "	sub	%[screen], %[screen], %[width], lsl #1	\n"
+             "	sub	%[depth], %[depth], %[width]	\n"
+-            // --
++            
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(GFX.FixedColour),
+             [width] "r"(Width),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+-            [subdepth] "r"(GFX.DepthDelta - 1),
+-            [bp] "r"(pCache + 56 - StartLine + StartPixel)
+-            // clobbered
+-            : "r8", "r9", "r10", "cc"
+-         );
++            [subdepth] "r"(GFX.DepthDelta - 1): "r8", "r9", "r10", "cc"
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __typeof__(pCache + 56 - StartLine - StartPixel + 7) _asm_bp = (pCache + 56 - StartLine - StartPixel + 7); __asm__ volatile(
+             "2:					\n"
+             ROW1("%[width]")
+-            // Loop
++            
+             "1:						\n"
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+-            // --
++            
+             "	add	%[bp], %[bp], %[width]		\n"
+             "	sub	%[screen], %[screen], %[width], lsl #1	\n"
+             "	sub	%[depth], %[depth], %[width]	\n"
+-            // --
++            
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(GFX.FixedColour),
+             [width] "r"(Width),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+-            [subdepth] "r"(GFX.DepthDelta - 1),
+-            [bp] "r"(pCache + 56 - StartLine - StartPixel + 7)
+-            // clobbered
+-            : "r8", "r9", "r10", "cc"
+-         );
++            [subdepth] "r"(GFX.DepthDelta - 1): "r8", "r9", "r10", "cc"
++         ); }
+       }
+    }
+    else
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __typeof__(pCache + StartLine + StartPixel) _asm_bp = (pCache + StartLine + StartPixel); __asm__ volatile(
+             "2:					\n"
+             ROW("%[width]")
+-            // Loop
++            
+             "1:						\n"
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+-            // --
++            
+             "	sub	%[bp], %[bp], %[width]		\n"
+             "	sub	%[screen], %[screen], %[width], lsl #1	\n"
+             "	sub	%[depth], %[depth], %[width]	\n"
+-            // --
++            
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(GFX.FixedColour),
+             [width] "r"(Width),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+-            [subdepth] "r"(GFX.DepthDelta - 1),
+-            [bp] "r"(pCache + StartLine + StartPixel)
+-            // clobbered
+-            : "r8", "r9", "r10", "cc"
+-         );
++            [subdepth] "r"(GFX.DepthDelta - 1): "r8", "r9", "r10", "cc"
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __typeof__(pCache + StartLine - StartPixel + 7) _asm_bp = (pCache + StartLine - StartPixel + 7); __asm__ volatile(
+             "2:					\n"
+             ROW1("%[width]")
+-            // Loop
++            
+             "1:						\n"
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+-            // --
++            
+             "	add	%[bp], %[bp], %[width]		\n"
+             "	sub	%[screen], %[screen], %[width], lsl #1	\n"
+             "	sub	%[depth], %[depth], %[width]	\n"
+-            // --
++            
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(GFX.FixedColour),
+             [width] "r"(Width),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+-            [subdepth] "r"(GFX.DepthDelta - 1),
+-            [bp] "r"(pCache + StartLine - StartPixel + 7)
+-            // clobbered
+-            : "r8", "r9", "r10", "cc"
+-         );
++            [subdepth] "r"(GFX.DepthDelta - 1): "r8", "r9", "r10", "cc"
++         ); }
+ 
+       }
+    }
+diff --git a/src/tile16f_t.h b/src/tile16f_t.h
+index 0c17bf8..8547970 100644
+--- a/src/tile16f_t.h
++++ b/src/tile16f_t.h
+@@ -89,7 +89,7 @@ DEC_DRAW(ROPNAME)
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:					\n"
+ 
+             ROW("#8")
+@@ -99,25 +99,23 @@ DEC_DRAW(ROPNAME)
+             "	add	%[depth], %[depth], #(320-8)	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(FIXEDCOLOUR),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + 56 - StartLine)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:						\n"
+             ROW1("#8")
+ 
+@@ -125,28 +123,27 @@ DEC_DRAW(ROPNAME)
+             "	add	%[depth], %[depth], #(320-8)	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(FIXEDCOLOUR),
+             [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + 56 - StartLine + 7)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+       }
+    }
+    else
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:					\n"
+             ROW("#8")
+ 
+@@ -154,25 +151,24 @@ DEC_DRAW(ROPNAME)
+             "	add	%[depth], %[depth], #(320-8)	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(FIXEDCOLOUR),
+             [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + StartLine)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __asm__ volatile(
+             "2:						\n"
+             ROW1("#8")
+ 
+@@ -182,21 +178,19 @@ DEC_DRAW(ROPNAME)
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+ 
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(FIXEDCOLOUR),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+             [subdepth] "r"(GFX.DepthDelta - 1),
+             [bp] "r"(pCache + StartLine + 7)
+-            // clobbered
++            
+             : "r8", "r9", "r10", "cc"
+-         );
++         ); }
+ 
+       }
+    }
+@@ -214,144 +208,124 @@ DEC_DRAWCLIPPED(ROPNAME)
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __typeof__(pCache + 56 - StartLine + StartPixel) _asm_bp = (pCache + 56 - StartLine + StartPixel); __asm__ volatile(
+             "2:					\n"
+ 
+             ROW("%[width]")
+ 
+-            // Loop
++            
+             "1:						\n"
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+-            // --
++            
+             "	sub	%[bp], %[bp], %[width]		\n"
+             "	sub	%[screen], %[screen], %[width], lsl #1	\n"
+             "	sub	%[depth], %[depth], %[width]	\n"
+-            // --
++            
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(FIXEDCOLOUR),
+             [width] "r"(Width),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+-            [subdepth] "r"(GFX.DepthDelta - 1),
+-            [bp] "r"(pCache + 56 - StartLine + StartPixel)
+-            // clobbered
+-            : "r8", "r9", "r10", "cc"
+-         );
++            [subdepth] "r"(GFX.DepthDelta - 1): "r8", "r9", "r10", "cc"
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __typeof__(pCache + 56 - StartLine - StartPixel + 7) _asm_bp = (pCache + 56 - StartLine - StartPixel + 7); __asm__ volatile(
+             "2:					\n"
+             ROW1("%[width]")
+-            // Loop
++            
+             "1:						\n"
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+-            // --
++            
+             "	add	%[bp], %[bp], %[width]		\n"
+             "	sub	%[screen], %[screen], %[width], lsl #1	\n"
+             "	sub	%[depth], %[depth], %[width]	\n"
+-            // --
++            
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(FIXEDCOLOUR),
+             [width] "r"(Width),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+-            [subdepth] "r"(GFX.DepthDelta - 1),
+-            [bp] "r"(pCache + 56 - StartLine - StartPixel + 7)
+-            // clobbered
+-            : "r8", "r9", "r10", "cc"
+-         );
++            [subdepth] "r"(GFX.DepthDelta - 1): "r8", "r9", "r10", "cc"
++         ); }
+       }
+    }
+    else
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __typeof__(pCache + StartLine + StartPixel) _asm_bp = (pCache + StartLine + StartPixel); __asm__ volatile(
+             "2:					\n"
+             ROW("%[width]")
+-            // Loop
++            
+             "1:						\n"
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+-            // --
++            
+             "	sub	%[bp], %[bp], %[width]		\n"
+             "	sub	%[screen], %[screen], %[width], lsl #1	\n"
+             "	sub	%[depth], %[depth], %[width]	\n"
+-            // --
++            
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(FIXEDCOLOUR),
+             [width] "r"(Width),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+-            [subdepth] "r"(GFX.DepthDelta - 1),
+-            [bp] "r"(pCache + StartLine + StartPixel)
+-            // clobbered
+-            : "r8", "r9", "r10", "cc"
+-         );
++            [subdepth] "r"(GFX.DepthDelta - 1): "r8", "r9", "r10", "cc"
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.ZBuffer + Offset) _asm_depth = (GFX.ZBuffer + Offset); __typeof__(pCache + StartLine - StartPixel + 7) _asm_bp = (pCache + StartLine - StartPixel + 7); __asm__ volatile(
+             "2:					\n"
+             ROW1("%[width]")
+-            // Loop
++            
+             "1:						\n"
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+-            // --
++            
+             "	add	%[bp], %[bp], %[width]		\n"
+             "	sub	%[screen], %[screen], %[width], lsl #1	\n"
+             "	sub	%[depth], %[depth], %[width]	\n"
+-            // --
++            
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            : [lcount] "+r"(LineCount)
+-            // input
++            
++            : [lcount] "+r"(LineCount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)
++            
+             : [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+             [colors] "r"(GFX.ScreenColors),
+-            //[delta] "r" (GFX.Delta << 1),
++            
+             [fixedcolour] "r"(FIXEDCOLOUR),
+             [width] "r"(Width),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+-            [depth] "r"(GFX.ZBuffer + Offset),
+-            [subdepth] "r"(GFX.DepthDelta - 1),
+-            [bp] "r"(pCache + StartLine - StartPixel + 7)
+-            // clobbered
+-            : "r8", "r9", "r10", "cc"
+-         );
++            [subdepth] "r"(GFX.DepthDelta - 1): "r8", "r9", "r10", "cc"
++         ); }
+ 
+       }
+    }
+diff --git a/src/tile16noprio.c b/src/tile16noprio.c
+index cce7d34..0d70024 100644
+--- a/src/tile16noprio.c
++++ b/src/tile16noprio.c
+@@ -67,7 +67,7 @@ void DrawTile16NoPrio(uint32 Tile, uint32 Offset, uint32 StartLine, uint32 LineC
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __asm__ volatile(
+             "2:					\n"
+ #define FN(p, p2, p3, p4)  \
+          "	ldrb	r9, [%[bp], #" p "]		\n"\
+@@ -87,29 +87,27 @@ void DrawTile16NoPrio(uint32 Tile, uint32 Offset, uint32 StartLine, uint32 LineC
+             FN("2", "4", "3", "6")
+             FN("4", "8", "5", "10")
+             FN("6", "12", "7", "14")
+-            // Loop
++            
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            :  // none
+-            // input
+-            : [lcount] "r"(LineCount),
++            
++            : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth)   
++            
++            :
+             [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+             [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+             [bp] "r"(pCache + 56 - StartLine)
+-            // clobbered
+-            : "r9", "r8", "cc" // r8 & flags
+-         );
++            
++            : "r9", "r8", "cc", "memory" 
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __asm__ volatile(
+             "2:						\n"
+ #define FN1(p, p2, p3, p4, p5, p6)  \
+          "	ldrb	r9, [%[bp], #" p3 "]		\n"\
+@@ -129,84 +127,78 @@ void DrawTile16NoPrio(uint32 Tile, uint32 Offset, uint32 StartLine, uint32 LineC
+             FN1("2", "4", "5", "3", "6", "4")
+             FN1("4", "8", "3", "5", "10", "2")
+             FN1("6", "12", "1", "7", "14", "0")
+-            // Loop
++            
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            :  // none
+-            // input
+-            : [lcount] "r"(LineCount),
++            
++            : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth)   
++            
++            :
+             [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+             [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+             [bp] "r"(pCache + 56 - StartLine)
+-            // clobbered
+-            : "r9", "r8", "cc" // r8 & flags
+-         );
++            
++            : "r9", "r8", "cc", "memory" 
++         ); }
+       }
+    }
+    else
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __asm__ volatile(
+             "2:					\n"
+             FN("0", "0", "1", "2")
+             FN("2", "4", "3", "6")
+             FN("4", "8", "5", "10")
+             FN("6", "12", "7", "14")
+-            // Loop
++            
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            :  // none
+-            // input
+-            : [lcount] "r"(LineCount),
++            
++            : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth)   
++            
++            :
+             [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+             [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+             [bp] "r"(pCache + StartLine)
+-            // clobbered
+-            : "r9", "r8", "cc" // r8 & flags
+-         );
++            
++            : "r9", "r8", "cc" 
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __asm__ volatile(
+             "2:						\n"
+             FN1("0", "0", "7", "1", "2", "6")
+             FN1("2", "4", "5", "3", "6", "4")
+             FN1("4", "8", "3", "5", "10", "2")
+             FN1("6", "12", "1", "7", "14", "0")
+-            // Loop
++            
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            :  // none
+-            // input
+-            : [lcount] "r"(LineCount),
++            
++            : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth)   
++            
++            :
+             [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+             [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+             [bp] "r"(pCache + StartLine)
+-            // clobbered
+-            : "r9", "r8", "cc" // r8 & flags
+-         );
++            
++            : "r9", "r8", "cc" 
++         ); }
+ 
+       }
+    }
+@@ -230,7 +222,7 @@ void DrawClippedTile16NoPrio(uint32 Tile, uint32 Offset,
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine + StartPixel) _asm_bp = (pCache + 56 - StartLine + StartPixel); __asm__ volatile(
+             "2:					\n"
+ #define FN(p)  \
+          "	ldrb	r9, [%[bp], #" p "]		\n"\
+@@ -258,31 +250,26 @@ void DrawClippedTile16NoPrio(uint32 Tile, uint32 Offset,
+             FN("6")
+             C("6")
+             FN("7")
+-            // Loop
++            
+             "1:						\n"
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            :  // none
+-            // input
+-            : [lcount] "r"(LineCount),
++            
++            : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++            
++            :
+             [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+             [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [width] "r"(Width),
+-            [bp] "r"(pCache + 56 - StartLine + StartPixel)
+-            // clobbered
+-            : "r9", "cc" // r8 & flags
+-         );
++            [width] "r"(Width): "r9", "cc", "memory" 
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + 56 - StartLine - StartPixel) _asm_bp = (pCache + 56 - StartLine - StartPixel); __asm__ volatile(
+             "2:					\n"
+ #define FN1(p)  \
+          "	ldrb	r9, [%[bp], #(7 - " p ")]	\n"\
+@@ -307,34 +294,29 @@ void DrawClippedTile16NoPrio(uint32 Tile, uint32 Offset,
+             FN1("6")
+             C("6")
+             FN1("7")
+-            // Loop
++            
+             "1:						\n"
+             "	sub	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            :  // none
+-            // input
+-            : [lcount] "r"(LineCount),
++            
++            : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++            
++            :
+             [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+             [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [width] "r"(Width),
+-            [bp] "r"(pCache + 56 - StartLine - StartPixel)
+-            // clobbered
+-            : "r9", "cc" // r8 & flags
+-         );
++            [width] "r"(Width): "r9", "cc", "memory" 
++         ); }
+       }
+    }
+    else
+    {
+       if (!(Tile & H_FLIP))
+       {
+-         __asm__ volatile(
++         { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine + StartPixel) _asm_bp = (pCache + StartLine + StartPixel); __asm__ volatile(
+             "2:					\n"
+             FN("0")
+             C("0")
+@@ -351,31 +333,26 @@ void DrawClippedTile16NoPrio(uint32 Tile, uint32 Offset,
+             FN("6")
+             C("6")
+             FN("7")
+-            // Loop
++            
+             "1:						\n"
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            :  // none
+-            // input
+-            : [lcount] "r"(LineCount),
++            
++            : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++            
++            :
+             [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+             [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [width] "r"(Width),
+-            [bp] "r"(pCache + StartLine + StartPixel)
+-            // clobbered
+-            : "r9", "cc" // r8 & flags
+-         );
++            [width] "r"(Width): "r9", "cc" 
++         ); }
+       }
+       else
+       {
+-         __asm__ volatile(
++         { __typeof__(LineCount) _asm_lcount = (LineCount); __typeof__((uint16*) GFX.S + Offset) _asm_screen = ((uint16*) GFX.S + Offset); __typeof__(GFX.DB + Offset) _asm_depth = (GFX.DB + Offset); __typeof__(pCache + StartLine - StartPixel) _asm_bp = (pCache + StartLine - StartPixel); __asm__ volatile(
+             "2:					\n"
+             FN1("0")
+             C("0")
+@@ -392,27 +369,22 @@ void DrawClippedTile16NoPrio(uint32 Tile, uint32 Offset,
+             FN1("6")
+             C("6")
+             FN1("7")
+-            // Loop
++            
+             "1:						\n"
+             "	add	%[bp], %[bp], #8		\n"
+             "	add	%[screen], %[screen], #640	\n"
+             "	add	%[depth], %[depth], #320	\n"
+             "	subs 	%[lcount], %[lcount], #1	\n"
+             "	bne	2b"
+-            // output
+-            :  // none
+-            // input
+-            : [lcount] "r"(LineCount),
++            
++            : [lcount] "+r" (_asm_lcount), [screen] "+r" (_asm_screen), [depth] "+r" (_asm_depth), [bp] "+r" (_asm_bp)   
++            
++            :
+             [gfx_z1] "r"(GFX.Z1),
+             [gfx_z2] "r"(GFX.Z2),
+-            [screen] "r"((uint16*) GFX.S + Offset),
+             [colors] "r"(GFX.ScreenColors),
+-            [depth] "r"(GFX.DB + Offset),
+-            [width] "r"(Width),
+-            [bp] "r"(pCache + StartLine - StartPixel)
+-            // clobbered
+-            : "r9", "cc" // r8 & flags
+-         );
++            [width] "r"(Width): "r9", "cc" 
++         ); }
+ 
+       }
+    }

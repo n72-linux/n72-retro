@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * retrobench: how long a libretro core takes per frame, alone.
  *   retrobench CORE.so CONTENT [FRAMES] [WARMUP]
@@ -21,7 +22,11 @@
  * rows (to see where a run ended up; not for timed runs).
  */
 #define _GNU_SOURCE
+#define _GNU_SOURCE
 #include <dlfcn.h>
+#include <signal.h>
+#include <ucontext.h>
+#include <unistd.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -212,6 +217,30 @@ static double secs(clockid_t c)
 	if (!name) { fprintf(stderr, "retrobench: no %s in the core\n", #name); return 1; } \
 } while (0)
 
+/* a crash: the faulting pc and lr, as a library and offset (for llvm-addr2line
+ * on the unstripped core) */
+static void where(const char *what, unsigned long a)
+{
+	Dl_info di;
+
+	if (dladdr((void *)a, &di) && di.dli_fname)
+		fprintf(stderr, "%s %#lx = %s+%#lx (%s)\n", what, a, di.dli_fname,
+			a - (unsigned long)di.dli_fbase, di.dli_sname ? di.dli_sname : "?");
+	else
+		fprintf(stderr, "%s %#lx\n", what, a);
+}
+
+static void on_crash(int sig, siginfo_t *si, void *ctx)
+{
+	ucontext_t *uc = ctx;
+
+	fprintf(stderr, "signal %d at address %p, frame %lu\n", sig, si->si_addr, frame_no);
+	where("pc", uc->uc_mcontext.arm_pc);
+	where("lr", uc->uc_mcontext.arm_lr);
+	signal(sig, SIG_DFL);
+	raise(sig);
+}
+
 int main(int argc, char **argv)
 {
 	void (*retro_set_environment)(retro_environment_t);
@@ -240,6 +269,16 @@ int main(int argc, char **argv)
 	}
 	frames = argc > 3 ? strtoul(argv[3], NULL, 0) : 1800;
 	warmup = argc > 4 ? strtoul(argv[4], NULL, 0) : 300;
+	{
+		struct sigaction sa;
+
+		memset(&sa, 0, sizeof(sa));
+		sa.sa_sigaction = on_crash;
+		sa.sa_flags = SA_SIGINFO;
+		sigaction(SIGSEGV, &sa, NULL);
+		sigaction(SIGBUS, &sa, NULL);
+		sigaction(SIGILL, &sa, NULL);
+	}
 	mkdir(savedir, 0755);
 	if (!(h = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL))) {
 		fprintf(stderr, "retrobench: %s\n", dlerror());
