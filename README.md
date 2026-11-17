@@ -24,9 +24,14 @@ PNGs, overlay .cfg) but not its menus.
 - Games page: a "recently played" list (Continue card and box art are
   done: n72-ui games-3).
 - Pause panel: the auto save is not offered (slot 0 only).
-- Speed: SNES gameplay holds 60 fps since the dmix period change
-  (n72-base 0.20261116.2108, period 256: RetroArch's audio writes no
-  longer block for a 23 ms hw period). Heavy scenes (Gothicvania's title:
+- Speed: SNES gameplay mostly holds 60 fps. The 2026-11-16 note that
+  dmix period 256 cured a periodic audio-write stall is superseded: on
+  2026-11-18 (kernel #61, snes9x2002) audio writes never blocked longer
+  than 10 ms at either 1024 or 256, and the remaining missed vblanks come
+  from a "slow mode" (the same deterministic run costing 4-5 ms more CPU a
+  frame) that shows at both periods and is not the cpuidle states. The
+  period is back at 1024 (n72-alpine 0300a8d). Cause still open: a perf
+  run with PMU counters, fast vs slow run. Heavy scenes (Gothicvania's title:
   ~22.8 ms a frame, ~44 fps) are core-bound: the core alone needs 13.8 ms
   a frame there (retrobench from that state), so 60 fps needs a faster
   SNES renderer, not frontend tuning. See "Profiling the heavy SNES scene".
