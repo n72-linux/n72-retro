@@ -158,28 +158,44 @@ static size_t audio_batch_cb(const int16_t *data, size_t frames)
 
 static void input_poll_cb(void) { }
 
-static int16_t input_state_cb(unsigned port, unsigned dev, unsigned idx, unsigned id)
+static struct pad_range { unsigned long from, to; unsigned ids; } *pad;
+static size_t npad;
+
+static void pad_parse(void)	/* RETROBENCH_PAD, once */
 {
 	const char *p = getenv("RETROBENCH_PAD");
 
-	(void)idx;
-	if (port || dev != RETRO_DEVICE_JOYPAD)
-		return 0;
 	for (; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : NULL) {
-		unsigned long from, to;
+		struct pad_range r = { 0, 0, 0 };
 		char *e;
 
-		from = strtoul(p, &e, 10);
+		r.from = strtoul(p, &e, 10);
 		if (*e != '-')
 			continue;
-		to = strtoul(e + 1, &e, 10);
-		if (*e != ':' || frame_no < from || frame_no > to)
+		r.to = strtoul(e + 1, &e, 10);
+		if (*e != ':')
 			continue;
 		while (*e == ':' || *e == '+') {
-			if (strtoul(e + 1, &e, 10) == id)
-				return 1;
+			unsigned long id = strtoul(e + 1, &e, 10);
+
+			if (id < 16)
+				r.ids |= 1u << id;
 		}
+		pad = realloc(pad, (npad + 1) * sizeof(*pad));
+		pad[npad++] = r;
 	}
+}
+
+static int16_t input_state_cb(unsigned port, unsigned dev, unsigned idx, unsigned id)
+{
+	size_t i;
+
+	(void)idx;
+	if (port || dev != RETRO_DEVICE_JOYPAD || id >= 16)
+		return 0;
+	for (i = 0; i < npad; i++)
+		if (frame_no >= pad[i].from && frame_no <= pad[i].to && (pad[i].ids >> id & 1))
+			return 1;
 	return 0;
 }
 
@@ -236,6 +252,7 @@ int main(int argc, char **argv)
 	SYM(retro_load_game); SYM(retro_unload_game); SYM(retro_run);
 	SYM(retro_serialize_size); SYM(retro_unserialize);
 
+	pad_parse();
 	retro_set_environment(env_cb);
 	retro_init();
 	retro_set_video_refresh(video_cb);

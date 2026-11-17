@@ -98,15 +98,18 @@ others)
 		build gcc-o2 $c "" "" || true
 	done ;;
 pgo-gen)
-	for c in snes9x2005 fceumm; do
+	# an instrumented build per level, so that each profile matches the
+	# code it is used for (an -O3 profile on -O2 code mismatches)
+	for c in ${PGO_CORES:-snes9x2005 fceumm}; do
+		build gcc-o2-pgogen $c "" "-fprofile-generate -fprofile-update=single"
 		build gcc-o3-builtin-pgogen $c "$O3;$NB" "-fprofile-generate -fprofile-update=single"
 	done ;;
 pgo-use)
-	export PGO_FROM=/work/n72-retro-build/pgo
+	# profiles from pgotrain.sh: /work/n72-retro-build/pgo/{o2,o3}/<core>/
 	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
+	P=/work/n72-retro-build/pgo
 	for c in ${PGO_CORES:-snes9x2005 fceumm}; do
-		[ -d $PGO_FROM/$c ] || { echo "no profile for $c"; continue; }
-		build gcc-o2-pgo $c "" "$PU"
-		build gcc-o3-builtin-pgo $c "$O3;$NB" "$PU"
+		[ -d $P/o2/$c ] && PGO_FROM=$P/o2 build gcc-o2-pgo $c "" "$PU"
+		[ -d $P/o3/$c ] && PGO_FROM=$P/o3 build gcc-o3-builtin-pgo $c "$O3;$NB" "$PU"
 	done ;;
 esac
