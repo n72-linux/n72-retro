@@ -36,8 +36,17 @@ build() {	# variant core makefile-sed extra-cflags
 	# next to the objects where -fprofile-use looks for them
 	[ -n "$PGO_FROM" ] && cp -a $PGO_FROM/$c/src/. $R/src/
 	[ -n "$sedx" ] && sed -i "$sedx" $R/src/$mk
+	# TRY_ASM=FILE.S (try mode, tests only): assembled and linked into the
+	# core, e.g. n72-string's memset made the core's own (hidden)
+	ld_extra=
+	if [ -n "$TRY_ASM" ]; then
+		cp $TRY_ASM $R/src/n72_try.S
+		[ -n "$TRY_ASM_DIR" ] && cp $TRY_ASM_DIR/*.S $R/src/
+		chroot $R sh -c "cd /src && gcc -c -mcpu=arm1176jzf-s -mfpu=vfpv2 -mfloat-abi=hard -o n72_try.o n72_try.S" || return 1
+		ld_extra=/src/n72_try.o
+	fi
 	echo "##### $v $c"
-	chroot $R sh -c "cd /src && CFLAGS='-g $TUNE $cf' LDFLAGS='$cf' make -j4 -f $mk platform=unix CC=gcc CXX=g++ $args" > /build/$v-$c.log 2>&1 ||
+	chroot $R sh -c "cd /src && CFLAGS='-g $TUNE $cf' LDFLAGS='$cf $ld_extra' make -j4 -f $mk platform=unix CC=gcc CXX=g++ $args" > /build/$v-$c.log 2>&1 ||
 		{ tail -5 /build/$v-$c.log; return 1; }
 	# musl cannot load text relocations or initial-exec TLS (see build.sh)
 	if readelf -d $R/src/$out | grep -q TEXTREL || readelf -r $R/src/$out | grep -q TLS_TPOFF; then
