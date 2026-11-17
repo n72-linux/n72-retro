@@ -96,6 +96,9 @@ release)
 	# RELEASE_ONLY=CORE: that core alone (the others stay as they are)
 	case ${RELEASE_ONLY:-all} in all|snes9x2005) rel rel-snes9x2005 snes9x2005 "$O3;$NB" "$PU" ;; esac
 	case ${RELEASE_ONLY:-all} in all|fceumm) rel rel-fceumm fceumm "$O3;$NB" "$PU" ;; esac
+	# snes9x2002 at -O2 + PGO (faster than -O3 + PGO on the device; its
+	# profiles in pgo/ are the -O2 ones)
+	case ${RELEASE_ONLY:-all} in all|snes9x2002) rel rel-snes9x2002 snes9x2002 "" "$PU" ;; esac
 	unset PGO_FROM
 	case ${RELEASE_ONLY:-all} in all|gambatte) rel rel-gambatte gambatte "" "" ;; esac ;;
 try)	# try-<name>: CORE as released (gcc -O3, the release profile), with
