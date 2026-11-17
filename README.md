@@ -370,6 +370,35 @@ before `kit`:
 
 The other cores stay clang -O2 until their gcc builds have been measured.
 
+### SNES: snes9x2002 is the default (2026-11-17)
+
+`n72-retro-launch` starts SNES files with snes9x2002, at the user's
+choice; snes9x2005 stays installed (`--core snes9x2005`). snes9x2002 is
+built with its ARM renderer (`ARM_ASM=1`, without the assembly CPU and
+SPC700), gcc -O2 + PGO (`pgo/snes9x2002`), and
+`patches/snes9x2002/0001`: upstream's inline asm writes registers it
+declares as input-only operands, which crashed the -O3 build
+(`tools/asmcheck.py` finds them, `tools/asmfix.py` made the patch).
+Gothicvania on the device (kernel #59, musl 1.2.6-r50), ms of CPU per
+frame, with frames identical to snes9x2005's:
+
+| build | play (trained) | held-out play |
+|---|---|---|
+| snes9x2005 (-O3 + PGO) | 17.82 | 17.97 |
+| snes9x2002 -O2 | 11.55 | 12.54 |
+| snes9x2002 -O3 | 11.73 | 11.82 |
+| snes9x2002 -O2 + PGO (installed) | 11.03 | 11.42 |
+| snes9x2002 -O3 + PGO | 11.12 | 11.59 |
+
+snes9x2002 in C (`ARM_ASM=0`) is no faster (17.8) and draws the outer 3
+columns differently. Its save states are not snes9x2005's (431412 bytes
+against 529140): they are kept in their own folder ("Snes9x 2002"). Back
+to snes9x2005 on the device: `cp -p /root/retro/n72-retro-launch.s05
+/root/retro/n72-retro-launch`. The PGO training ran under qemu
+(`pgotrain.sh`, see its header): the counts are the device's.
+QuickNES (also in `SOURCES.md`) is built but not installed: it has no PAL,
+so RoboRun only shows its region screen (3.2 ms against fceumm's 14).
+
 ## Kits: how to make and unpack them
 
 Kits hold only `retro/...`, owned by root, and are made in the container
