@@ -127,6 +127,22 @@ pgo-gen)
 		build gcc-o2-pgogen $c "" "-fprofile-generate -fprofile-update=single"
 		build gcc-o3-builtin-pgogen $c "$O3;$NB" "-fprofile-generate -fprofile-update=single"
 	done ;;
+lto-gen|lto-use)
+	# -flto (with PGO): instrumented builds per level (lto-gen), trained by
+	# pgotrain.sh with PGO_LEVELS="o2:gcc-o2-lto-pgogen o3:gcc-o3-lto-pgogen",
+	# then rebuilt with those profiles (lto-use, PGO_DIR = their folder)
+	L="-flto=4"
+	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
+	P=${PGO_DIR:-/work/n72-retro-build/pgo-lto}
+	for c in ${PGO_CORES:-snes9x2002 snes9x2005 fceumm}; do
+		if [ $1 = lto-gen ]; then
+			build gcc-o2-lto-pgogen $c "" "$L -fprofile-generate -fprofile-update=single"
+			build gcc-o3-lto-pgogen $c "$O3;$NB" "$L -fprofile-generate -fprofile-update=single"
+		else
+			[ -d $P/o2/$c ] && PGO_FROM=$P/o2 build gcc-o2-lto-pgo $c "" "$L $PU"
+			[ -d $P/o3/$c ] && PGO_FROM=$P/o3 build gcc-o3-lto-pgo $c "$O3;$NB" "$L $PU"
+		fi
+	done ;;
 pgo-use)
 	# profiles from pgotrain.sh: /work/n72-retro-build/pgo/{o2,o3}/<core>/
 	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"

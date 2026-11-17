@@ -27,7 +27,8 @@ SNES_PLAY="$(hold 600 610 3)$(hold 620 2300 7)$(taps 640 2300 20 8 1)"
 SNES_PAD1="$SNES_PLAY$(taps 700 2300 160 10 0)" SNES_PAD2="$SNES_PLAY$(taps 680 2300 110 10 0)"
 rm -rf $OUT; mkdir -p $OUT
 # PGO_CORES: which cores (fceumm gets the NES scenes, a snes9x the SNES ones)
-for lv in o2:gcc-o2-pgogen o3:gcc-o3-builtin-pgogen; do
+# PGO_LEVELS: level:variant pairs (the LTO ones: see variants-gcc.sh lto-gen)
+for lv in ${PGO_LEVELS:-o2:gcc-o2-pgogen o3:gcc-o3-builtin-pgogen}; do
 	l=${lv%%:*} D=${PGO_VARIANTS:-$R/variants}/${lv#*:}
 	for c in ${PGO_CORES:-fceumm snes9x2005}; do
 		P=$OUT/$l/$c; mkdir -p $P
