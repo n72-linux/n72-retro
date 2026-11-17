@@ -11,6 +11,12 @@
  * RETROBENCH_STATE=FILE: that save state (RetroArch's .state/.state.auto,
  * whose "RASTATE" wrapper is skipped) is loaded first, so a scene can be
  * measured (e.g. the heavy one a game was left in).
+ * RETROBENCH_OPT="key=value;key=value": those core options (GET_VARIABLE),
+ * the core's defaults for the rest (e.g. fceumm_region=PAL).
+ * RETROBENCH_PAD="FROM-TO:ID[+ID];...": port 0's joypad buttons (libretro
+ * RETRO_DEVICE_ID_JOYPAD_* numbers, START 3, A 8, B 0, RIGHT 7) held from
+ * frame FROM to TO (frames counted from the first retro_run, warm-up
+ * included), so a run can get past a title screen into play.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -46,9 +52,37 @@ static void log_cb(enum retro_log_level level, const char *fmt, ...)
 	va_end(ap);
 }
 
+static unsigned long frame_no;	/* retro_run calls so far */
+
+static const char *opt_get(const char *key)
+{
+	static char val[128];
+	const char *o = getenv("RETROBENCH_OPT"), *p;
+	size_t k = strlen(key);
+
+	for (p = o; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : NULL) {
+		if (!strncmp(p, key, k) && p[k] == '=') {
+			size_t n = strcspn(p + k + 1, ";");
+
+			if (n >= sizeof(val))
+				n = sizeof(val) - 1;
+			memcpy(val, p + k + 1, n);
+			val[n] = 0;
+			return val;
+		}
+	}
+	return NULL;
+}
+
 static bool env_cb(unsigned cmd, void *data)
 {
 	switch (cmd) {
+	case RETRO_ENVIRONMENT_GET_VARIABLE: {
+		struct retro_variable *v = data;
+
+		v->value = v->key ? opt_get(v->key) : NULL;
+		return v->value != NULL;
+	}
 	case RETRO_ENVIRONMENT_GET_CAN_DUPE:
 		*(bool *)data = true;
 		return true;
@@ -109,7 +143,26 @@ static void input_poll_cb(void) { }
 
 static int16_t input_state_cb(unsigned port, unsigned dev, unsigned idx, unsigned id)
 {
-	(void)port; (void)dev; (void)idx; (void)id;
+	const char *p = getenv("RETROBENCH_PAD");
+
+	(void)idx;
+	if (port || dev != RETRO_DEVICE_JOYPAD)
+		return 0;
+	for (; p && *p; p = strchr(p, ';') ? strchr(p, ';') + 1 : NULL) {
+		unsigned long from, to;
+		char *e;
+
+		from = strtoul(p, &e, 10);
+		if (*e != '-')
+			continue;
+		to = strtoul(e + 1, &e, 10);
+		if (*e != ':' || frame_no < from || frame_no > to)
+			continue;
+		while (*e == ':' || *e == '+') {
+			if (strtoul(e + 1, &e, 10) == id)
+				return 1;
+		}
+	}
 	return 0;
 }
 
@@ -206,6 +259,7 @@ int main(int argc, char **argv)
 		size_t off = 0, len;
 
 		retro_run();	/* (some cores take a state only after a frame) */
+		frame_no++;
 		if (!f || fseek(f, 0, SEEK_END) || (n = ftell(f)) <= 0 || fseek(f, 0, SEEK_SET) ||
 		    !(st = malloc(n)) || fread(st, 1, n, f) != (size_t)n) {
 			fprintf(stderr, "retrobench: cannot read the state\n");
@@ -237,7 +291,7 @@ int main(int argc, char **argv)
 		}
 		free(st);
 	}
-	for (i = 0; i < warmup; i++)
+	for (i = 0; i < warmup; i++, frame_no++)
 		retro_run();
 	frames_seen = samples_seen = 0;
 	crc_on = getenv("RETROBENCH_CRC") != NULL;
@@ -245,7 +299,7 @@ int main(int argc, char **argv)
 		audio_dump = fopen(getenv("RETROBENCH_AUDIO"), "wb");
 	w0 = secs(CLOCK_MONOTONIC);
 	c0 = secs(CLOCK_THREAD_CPUTIME_ID);
-	for (i = 0; i < frames; i++)
+	for (i = 0; i < frames; i++, frame_no++)
 		retro_run();
 	c1 = secs(CLOCK_THREAD_CPUTIME_ID);
 	w1 = secs(CLOCK_MONOTONIC);
