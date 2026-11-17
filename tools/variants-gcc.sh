@@ -17,15 +17,18 @@ TUNE="-mtune=arm1176jzf-s"
 strip_arm() { llvm-strip "$1"; }
 build() {	# variant core makefile-sed extra-cflags
 	v=$1 c=$2 sedx=$3 cf=$4
-	args=
+	args= cxx=
 	case $c in
 	snes9x2005) repo=snes9x2005 mk=Makefile ;;
 	fceumm)     repo=libretro-fceumm mk=Makefile.libretro ;;
+	snes9x2002) repo=snes9x2002 mk=Makefile ;;
+	quicknes)   repo=QuickNES_Core mk=Makefile cxx=1 ;;
 	gambatte)   repo=gambatte-libretro mk=Makefile.libretro ;;
 	gpsp)       repo=gpsp mk=Makefile args="CPU_ARCH=arm HAVE_DYNAREC=1" ;;
 	pcsx_rearmed) repo=pcsx_rearmed mk=Makefile.libretro \
 		args="ARCH=arm DYNAREC=ari64 HAVE_NEON=0 BUILTIN_GPU=unai" ;;
 	esac
+	args="$args $XARGS"	# XARGS: more make variables (extra mode)
 	out=${c}_libretro.so
 	rm -rf $R/src; cp -a $SRC/$repo $R/src
 	# our patches, as build.sh applies them (PIC fixes for musl)
@@ -46,7 +49,8 @@ build() {	# variant core makefile-sed extra-cflags
 		ld_extra=/src/n72_try.o
 	fi
 	echo "##### $v $c"
-	chroot $R sh -c "cd /src && CFLAGS='-g $TUNE $cf' LDFLAGS='$cf $ld_extra' make -j4 -f $mk platform=unix CC=gcc CXX=g++ $args" > /build/$v-$c.log 2>&1 ||
+	cxf=; [ -n "$cxx" ] && cxf="CXXFLAGS='-g $TUNE $cf'"	# (C++ cores)
+	chroot $R sh -c "cd /src && $cxf CFLAGS='-g $TUNE $cf' LDFLAGS='$cf $ld_extra' make -j4 -f $mk platform=unix CC=gcc CXX=g++ $args" > /build/$v-$c.log 2>&1 ||
 		{ tail -5 /build/$v-$c.log; return 1; }
 	# musl cannot load text relocations or initial-exec TLS (see build.sh)
 	if readelf -d $R/src/$out | grep -q TEXTREL || readelf -r $R/src/$out | grep -q TLS_TPOFF; then
@@ -91,7 +95,21 @@ try)	# try-<name>: CORE as released (gcc -O3, the release profile), with
 	shift; export PGO_FROM=/work/n72-retro/pgo
 	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
 	build try-${2:-new} $1 "$O3;$NB" "$PU" ;;
-one)	# one CORE, gcc -O2, its log printed when it fails
+extra)	# the extra cores for comparison (SOURCES.md): snes9x2002 in C and
+	# with its ARM renderer (as on the 3DS and Miyoo: ARM_ASM=1 without
+	# the assembly CPU and SPC700), QuickNES; -O2 and -O3 each
+	# (snes9x2002's own default is -O3, QuickNES's -O2; its ARM renderer
+	# assigns functions with a uint32 Offset to pointers with an int32 one,
+	# the same in the ABI: an error since gcc 14, a warning before)
+	W=-Wno-error=incompatible-pointer-types
+	for l in o2 o3; do
+		sx='s/-O3 -DNDEBUG/-O2 -DNDEBUG/' qx=
+		[ $l = o3 ] && sx="$NB" qx="$O3;$NB"
+		build gcc-$l-c snes9x2002 "$sx" "" || true
+		XARGS="ARM_ASM=1 ASM_CPU=0 ASM_SPC700=0" build gcc-$l-arm snes9x2002 "$sx" "$W" || true
+		build gcc-$l quicknes "$qx" "" || true
+	done ;;
+one)	# one CORE, gcc -O2, its log printed when it fails (XARGS kept)
 	shift; build gcc-o2 $1 "" "" || cat /build/gcc-o2-$1.log | grep -B3 -A8 -m3 -i error ;;
 others)
 	for c in gambatte gpsp pcsx_rearmed; do

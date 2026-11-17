@@ -31,6 +31,8 @@ pin() {
 	gpsp)          echo "gpsp 5819380c2ffb0900219d700a382ee68c464ebb99" ;;
 	pcsx_rearmed)  echo "pcsx_rearmed 7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e" ;;
 	mame2003_plus) echo "mame2003-plus-libretro b8f3861f76cfa8e326ccd2ae14e5fc715228c1c7" ;;
+	snes9x2002)    echo "snes9x2002 6ffbf9ef4f0063e1f1b78a40d10c50fc52f2524c" ;;
+	quicknes)      echo "QuickNES_Core 26bb785c9deddb66a17717b21bb4e328f03ade32" ;;
 	*) echo "unknown step $1" >&2; exit 1 ;;
 	esac
 }
@@ -169,6 +171,8 @@ for s in $STEPS; do
 		prepare snes9x2005
 		MK=Makefile core_make
 		put_core snes9x2005_libretro.so ;;
+	snes9x2002|quicknes)	# (extra cores, built with gcc: variants-gcc.sh)
+		prepare $s ;;
 	picodrive)
 		prepare picodrive
 		# ARCH=arm picks its ARM defaults: Cyclone 68000 and DRZ80 in
