@@ -536,3 +536,18 @@ The audio flush went 2.2 -> 1.75 ms per SNES frame; SNES 20.9 -> 20.7 ms
 per frame, NES 22.8 -> 22.5-23.1. The resampler was a smaller part of the
 flush than estimated. Patch 0011 times the driver's write alone, in wall
 and CPU time, to see whether the rest is ALSA (plug, dmix) work or blocking.
+
+### Frontend CPU (2026-11-18/19)
+
+Investigation (prototypes in `n72-retro-build/fe-investigation`) and a
+device slot on kernel #61, snes9x2002, Gothicvania:
+
+| Change | Measured on the iPod | Landed |
+|---|---|---|
+| 0017: 16-bit sinc reads windows from the input, one SMLAWB a tap, PLD of the next row | resample 0.97 -> 0.61 ms/frame (32040 Hz), 1.19 -> 0.78 (48000 Hz); bit-identical (1630 runs, ARM and C kernels) | yes |
+| `input_max_users = "1"` (forced in `/run/n72-retro.cfg` by the launcher) | input-poll + sys-input ~0.70 -> ~0.35 ms/frame | yes |
+| ALSA: write first, wait only on EAGAIN (prototype p3) | SYNC_PTR 11.5 -> 9.2 per frame | not yet |
+
+RetroArch's buffer under dmix is 3 periods (3072 frames at 1024); no
+audio write blocked longer than 10 ms at 1024 or 256. The open issue is
+the slow mode (see Phase 5).

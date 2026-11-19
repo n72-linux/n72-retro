@@ -78,7 +78,9 @@ mkdir -p $R/system $R/saves $R/states $R/logs
 CFG=/root/.config/retroarch/retroarch.cfg
 mkdir -p /root/.config/retroarch
 [ -f $CFG ] || cp $R/defaults.cfg $CFG
-# what must be so on this device, whatever the menu says
+# what must be so on this device, whatever the menu says. input_max_users:
+# RetroArch polls every user's binds each frame; 8 (its default) cost
+# ~0.35 ms a frame more than 1 (2026-11-18). A second pad needs "2" here.
 cat > /run/n72-retro.cfg <<EOF
 video_driver = "gl1"
 video_context_driver = "kms"
@@ -91,6 +93,7 @@ audio_device = "n72out"
 menu_driver = "rgui"
 network_cmd_enable = "true"
 input_overlay = "$overlay"
+input_max_users = "1"
 EOF
 exec $R/bin/retroarch --config=$CFG --appendconfig=/run/n72-retro.cfg \
 	-L "$R/cores/${core}_libretro.so" "$rom"

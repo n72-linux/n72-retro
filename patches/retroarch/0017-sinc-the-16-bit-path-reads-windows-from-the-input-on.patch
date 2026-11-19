@@ -1,0 +1,359 @@
+From acf66b34ffafd26b36cba447587fd9fa9a719043 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Thu, 19 Nov 2026 11:41:06 +0530
+Subject: [PATCH] sinc: the 16-bit path reads windows from the input, one
+ SMLAWB a tap
+
+Patch 0010's loop pushed every input frame into the 16-bit ring and the
+float ring, then interpolated each coefficient with a 64-bit product.
+The direct path reads each output frame's window straight from the
+caller's samples (a small copy covers the windows that reach into the
+previous call), refills the ring once per call and catches the float
+history up only if the float path runs again. The coefficient
+ph + ((dl * frac) >> 16) is computed exactly as
+ph + h * dl + ((dl * (int16_t)frac) >> 16), h = frac >> 15: one SMLAWB.
+The next output frame's coefficient row is preloaded (the 32 KiB Q30
+table is twice the ARM1176's data cache).
+
+The same samples as patch 0010's loop: 1630 runs (8 rates, rate control,
+odd chunk sizes, float-path handovers, NORMAL and HIGHER) bit-identical,
+for the ARM kernel and the C one. On the iPod touch 2G (2026-11-18):
+0.97 -> 0.61 ms of CPU per 60 Hz frame at 32040 -> 44100 Hz, 1.19 ->
+0.78 ms at 48000 -> 44100 Hz. Taps not a multiple of 4, or more than 24
+time bits, keep the loop.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../audio/resampler/drivers/sinc_resampler.c  | 272 +++++++++++++++++-
+ 1 file changed, 271 insertions(+), 1 deletion(-)
+
+diff --git a/libretro-common/audio/resampler/drivers/sinc_resampler.c b/libretro-common/audio/resampler/drivers/sinc_resampler.c
+index 8cbd367..6f61ede 100644
+--- a/libretro-common/audio/resampler/drivers/sinc_resampler.c
++++ b/libretro-common/audio/resampler/drivers/sinc_resampler.c
+@@ -95,8 +95,26 @@ typedef struct rarch_sinc_resampler
+    int32_t *table32;
+    int16_t *buf16_l;
+    int16_t *buf16_r;
++   /* the direct 16-bit path (resampler_sinc_process_s16_direct) */
++   int16_t *head16;     /* 2 * taps - 1 stereo frames: the windows that reach
++                           back into the previous call's samples */
++   bool s16_direct;
++   bool float_stale;    /* buffer_l/r are behind buf16_l/r */
+ } rarch_sinc_resampler_t;
+ 
++/* The float history from the 16-bit one, after the direct 16-bit path ran
++ * without keeping it (the values the 16-bit loop stores per sample) */
++static void sinc_float_from_s16(rarch_sinc_resampler_t *re)
++{
++   unsigned i;
++   for (i = 0; i < 2 * re->taps; i++)
++   {
++      re->buffer_l[i] = re->buf16_l[i] * (1.0f / 32768.0f);
++      re->buffer_r[i] = re->buf16_r[i] * (1.0f / 32768.0f);
++   }
++   re->float_stale = false;
++}
++
+ static INLINE int16_t sinc_s16_from_float(float x)
+ {
+    float v = x * 32768.0f;
+@@ -620,6 +638,9 @@ static void resampler_sinc_process_c_kaiser(void *re_, struct resampler_data *da
+    size_t out_frames              = 0;
+    unsigned taps                  = resamp->taps;
+ 
++   if (resamp->float_stale)
++      sinc_float_from_s16(resamp);
++
+    while (frames)
+    {
+       while (frames && resamp->time >= phases)
+@@ -753,6 +774,7 @@ static void resampler_sinc_free(void *data)
+       memalign_free(resamp->main_buffer);
+       memalign_free(resamp->table32);
+       memalign_free(resamp->buf16_l);
++      free(resamp->head16);
+    }
+    free(resamp);
+ }
+@@ -910,6 +932,12 @@ static void sinc_init_s16(rarch_sinc_resampler_t *re, unsigned phase_elems)
+    re->table32 = t;
+    re->buf16_l = h;
+    re->buf16_r = h + 2 * taps;
++
++   /* the direct path needs taps a multiple of 4 (its ARM loop) and the
++    * time in 32 bits; otherwise the loop below */
++   re->head16     = (int16_t*)calloc(2 * (2 * taps - 1), sizeof(int16_t));
++   re->s16_direct = re->head16 && !(taps & 3)
++         && re->phase_bits + re->subphase_bits <= 24;
+ }
+ 
+ bool resampler_sinc_s16_capable(void *re_)
+@@ -928,7 +956,7 @@ bool resampler_sinc_s16_capable(void *re_)
+  * precise as the float path; no conversions to float and back. Input and
+  * output are interleaved stereo; returns output frames.
+  */
+-size_t resampler_sinc_process_s16(void *re_, const int16_t *input,
++static size_t resampler_sinc_process_s16_loop(void *re_, const int16_t *input,
+       size_t frames, int16_t *output, double ratio_d)
+ {
+    rarch_sinc_resampler_t *resamp = (rarch_sinc_resampler_t*)re_;
+@@ -938,6 +966,9 @@ size_t resampler_sinc_process_s16(void *re_, const int16_t *input,
+    unsigned sb                    = resamp->subphase_bits;
+    size_t out_frames              = 0;
+ 
++   if (resamp->float_stale)
++      sinc_float_from_s16(resamp);
++
+    while (frames)
+    {
+       while (frames && resamp->time >= phases)
+@@ -996,6 +1027,245 @@ size_t resampler_sinc_process_s16(void *re_, const int16_t *input,
+    return out_frames;
+ }
+ 
++/*
++ * The 16-bit path again, with the same arithmetic and so the same samples
++ * as resampler_sinc_process_s16_loop, done cheaper:
++ *
++ * - No work per input frame. An output frame's window is read straight from
++ *   the caller's samples (newest first, as the ring holds them); only the
++ *   windows that reach back into the previous call come from a small copy
++ *   (head16). The ring gets the last taps inputs once per call, and the
++ *   float history is caught up only if the float path runs again.
++ * - The coefficient ph + ((dl * frac) >> 16), frac in 0..65535, without the
++ *   64-bit product: with fs = (int16_t)frac and h = frac >> 15,
++ *   frac = fs + 65536 * h, so (dl * frac) >> 16 = ((dl * fs) >> 16) + h * dl
++ *   exactly. (dl * fs) >> 16 is one SMLAWB on ARMv5TE and later.
++ * - The sums stay 64 bits (SMLAL) and are rounded and saturated as before.
++ * - The coefficient row of the next output frame is preloaded (PLD): the
++ *   Q30 table is 32 KiB for NORMAL (256 phases of 128 bytes), twice an
++ *   ARM1176's data cache, and every output frame uses another row.
++ * On the iPod touch 2G (ARM1176, 2026-11-18): 0.97 -> 0.61 ms of CPU per
++ * 60 Hz frame at 32040 -> 44100 Hz, 1.19 -> 0.78 ms at 48000 -> 44100 Hz.
++ */
++#if defined(__arm__) && !defined(__thumb__) && defined(__ARM_ARCH) && (__ARM_ARCH >= 6)
++#define SINC_S16_ARMV6 1
++/* ph: the phase's row (taps coefficients, then taps deltas: off = 4 * taps
++ * bytes on); w: the newest frame of the window (left, right; older frames
++ * below it); frac: Q16; out: one stereo frame; pld: bytes from this row to
++ * the row to preload, 0 for none. */
++void sinc_s16_frame_armv6(const int32_t *ph, const int16_t *w, unsigned off,
++      uint32_t frac, int16_t *out, int32_t pld);
++__asm__(
++"   .text\n"
++"   .arm\n"
++"   .align 2\n"
++"   .macro S16TAP hi\n"
++"   ldr     r9, [r0, r2]\n"            /* delta */
++"   ldr     r8, [r0], #4\n"            /* coefficient */
++"   ldrsh   r11, [r1, #2]\n"           /* right */
++"   ldrsh   r10, [r1], #-4\n"          /* left; on to the older frame */
++"   .if \\hi\n"
++"   add     r8, r8, r9\n"              /* + delta when frac >= 0x8000 */
++"   .endif\n"
++"   smlawb  r8, r9, r3, r8\n"          /* + (delta * (int16_t)frac) >> 16 */
++"   smlal   r4, r5, r8, r10\n"
++"   smlal   r6, r7, r8, r11\n"
++"   .endm\n"
++"   .macro S16LOOP hi, pld\n"
++"   cmp     r0, r12\n"
++"   beq     2f\n"
++"1:\n"
++"   .if \\pld\n"                      /* the other row's line of */
++"   add     r8, r0, lr\n"             /* coefficients, then, four taps on */
++"   pld     [r8]\n"                   /* (one line fill at a time), its */
++"   .endif\n"                         /* line of deltas */
++"   .rept 4\n"
++"   S16TAP \\hi\n"
++"   .endr\n"
++"   .if \\pld\n"
++"   add     r8, r0, lr\n"
++"   pld     [r8, r2]\n"
++"   .endif\n"
++"   .rept 4\n"
++"   S16TAP \\hi\n"
++"   .endr\n"
++"   cmp     r0, r12\n"
++"   bne     1b\n"
++"2:\n"
++"   tst     r2, #16\n"                 /* taps = 8 n + 4: four more */
++"   beq     .Lsinc_s16_done\n"
++"   .if \\pld\n"
++"   add     r8, r0, lr\n"
++"   pld     [r8, r2]\n"
++"   .endif\n"
++"   .rept 4\n"
++"   S16TAP \\hi\n"
++"   .endr\n"
++"   b       .Lsinc_s16_done\n"
++"   .endm\n"
++"   .type   sinc_s16_frame_armv6, %function\n"
++"sinc_s16_frame_armv6:\n"
++"   push    {r4, r5, r6, r7, r8, r9, r10, r11, lr}\n"
++"   ldr     lr, [sp, #40]\n"           /* pld */
++"   bic     r12, r2, #31\n"
++"   add     r12, r0, r12\n"            /* end of the 8-tap rounds */
++"   mov     r4, #0\n"
++"   mov     r5, #0\n"
++"   mov     r6, #0\n"
++"   mov     r7, #0\n"
++"   tst     r3, #0x8000\n"
++"   bne     .Lsinc_s16_hi\n"
++"   cmp     lr, #0\n"
++"   bne     .Lsinc_s16_lo_pld\n"
++"   S16LOOP 0, 0\n"
++".Lsinc_s16_lo_pld:\n"
++"   S16LOOP 0, 1\n"
++".Lsinc_s16_hi:\n"
++"   cmp     lr, #0\n"
++"   bne     .Lsinc_s16_hi_pld\n"
++"   S16LOOP 1, 0\n"
++".Lsinc_s16_hi_pld:\n"
++"   S16LOOP 1, 1\n"
++".Lsinc_s16_done:\n"
++"   adds    r4, r4, #0x20000000\n"     /* (sum + (1 << 29)) >> 30 */
++"   adc     r5, r5, #0\n"
++"   adds    r6, r6, #0x20000000\n"
++"   adc     r7, r7, #0\n"
++"   lsr     r4, r4, #30\n"
++"   lsr     r6, r6, #30\n"
++"   orr     r4, r4, r5, lsl #2\n"      /* fits 32 bits: |sum| < taps << 46 */
++"   orr     r6, r6, r7, lsl #2\n"
++"   ssat    r4, #16, r4\n"
++"   ssat    r6, #16, r6\n"
++"   ldr     r12, [sp, #36]\n"          /* out */
++"   strh    r4, [r12]\n"
++"   strh    r6, [r12, #2]\n"
++"   pop     {r4, r5, r6, r7, r8, r9, r10, r11, pc}\n"
++"   .size   sinc_s16_frame_armv6, .-sinc_s16_frame_armv6\n"
++"   .purgem S16TAP\n"
++"   .purgem S16LOOP\n"
++);
++#define sinc_s16_frame sinc_s16_frame_armv6
++#else
++/* The same in C (other CPUs) */
++static void sinc_s16_frame(const int32_t *ph, const int16_t *w, unsigned off,
++      uint32_t frac, int16_t *out, int32_t pld)
++{
++   unsigned i;
++   unsigned taps     = off >> 2;
++   const int32_t *dl = ph + taps;
++   int32_t fs        = (int16_t)frac;
++   uint32_t h        = frac >> 15;
++   int64_t sum_l     = 0;
++   int64_t sum_r     = 0;
++
++   (void)pld;
++   for (i = 0; i < taps; i++, w -= 2)
++   {
++      int32_t c = (int32_t)((uint32_t)ph[i] + h * (uint32_t)dl[i]
++            + (uint32_t)(int32_t)(((int64_t)dl[i] * fs) >> 16));
++      sum_l    += (int64_t)c * w[0];
++      sum_r    += (int64_t)c * w[1];
++   }
++   sum_l  = (sum_l + (1 << 29)) >> 30;
++   sum_r  = (sum_r + (1 << 29)) >> 30;
++   out[0] = (int16_t)(sum_l > 32767 ? 32767 : sum_l < -32768 ? -32768 : sum_l);
++   out[1] = (int16_t)(sum_r > 32767 ? 32767 : sum_r < -32768 ? -32768 : sum_r);
++}
++#endif
++
++static size_t resampler_sinc_process_s16_direct(rarch_sinc_resampler_t *re,
++      const int16_t *input, size_t frames, int16_t *output, double ratio_d)
++{
++   size_t i, m;
++   unsigned taps     = re->taps;
++   unsigned sb       = re->subphase_bits;
++   unsigned pb       = re->phase_bits + sb;
++   uint32_t phases   = 1u << pb;
++   uint32_t ratio    = phases / ratio_d;
++   unsigned off      = taps * 4;                     /* bytes: row half */
++   int32_t row       = (int32_t)(taps * 2 * sizeof(int32_t)); /* a whole row */
++   const int32_t *tb = re->table32;
++   int16_t *head     = re->head16;
++   uint32_t smask    = re->subphase_mask;
++   uint32_t t        = re->time;
++   size_t n          = 0;       /* inputs taken */
++   size_t out_frames = 0;
++
++   if (!frames)
++      return 0;
++
++   /* head16: the last taps inputs of the calls before (oldest first), then
++    * this call's first taps - 1: every window that starts before input[0] */
++   for (i = 0; i < taps; i++)
++   {
++      head[2 * (taps - 1 - i)]     = re->buf16_l[re->ptr + i];
++      head[2 * (taps - 1 - i) + 1] = re->buf16_r[re->ptr + i];
++   }
++   m = frames < taps - 1 ? frames : taps - 1;
++   memcpy(head + 2 * taps, input, m * 2 * sizeof(int16_t));
++
++   for (;;)
++   {
++      uint32_t adv = t >> pb;         /* inputs before the next output */
++      if (adv)
++      {
++         if (adv > frames - n)
++         {
++            t -= (uint32_t)(frames - n) << pb;
++            n  = frames;
++            break;
++         }
++         n += adv;
++         t &= phases - 1;
++      }
++      do
++      {
++         uint32_t next      = t + ratio;
++         uint32_t sub       = t & smask;
++         uint32_t frac      = sb >= 16 ? sub >> (sb - 16) : sub << (16 - sb);
++         const int32_t *ph  = tb + (t >> sb) * taps * 2;
++         /* the window's newest frame: input n - 1 */
++         const int16_t *w   = n < taps ? head + 2 * (taps + n - 1)
++                                       : input + 2 * (n - 1);
++         int32_t d          = ((int32_t)((next & (phases - 1)) >> sb)
++                              - (int32_t)(t >> sb)) * row;
++         sinc_s16_frame(ph, w, off, frac, output, d);
++         output += 2;
++         out_frames++;
++         t = next;
++      } while (t < phases);
++      if (n == frames)
++         break;
++   }
++   re->time = t;
++
++   /* the ring as the loop's per-input pushes would have left it: the last
++    * taps inputs */
++   m        = frames < taps ? frames : taps;
++   re->ptr  = (re->ptr + taps - (unsigned)((frames - m) % taps)) % taps;
++   input   += 2 * (frames - m);
++   for (i = 0; i < m; i++, input += 2)
++   {
++      if (!re->ptr)
++         re->ptr = taps;
++      re->ptr--;
++      re->buf16_l[re->ptr + taps] = re->buf16_l[re->ptr] = input[0];
++      re->buf16_r[re->ptr + taps] = re->buf16_r[re->ptr] = input[1];
++   }
++   re->float_stale = true;
++   return out_frames;
++}
++
++size_t resampler_sinc_process_s16(void *re_, const int16_t *input,
++      size_t frames, int16_t *output, double ratio_d)
++{
++   rarch_sinc_resampler_t *re = (rarch_sinc_resampler_t*)re_;
++   if (re->s16_direct)
++      return resampler_sinc_process_s16_direct(re, input, frames, output, ratio_d);
++   return resampler_sinc_process_s16_loop(re_, input, frames, output, ratio_d);
++}
++
+ static void *resampler_sinc_new(const struct resampler_config *config,
+       double bandwidth_mod, enum resampler_quality quality,
+       resampler_simd_mask_t mask)
+-- 
+2.54.0 (Apple Git-157)
+
