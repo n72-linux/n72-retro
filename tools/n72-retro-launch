@@ -27,6 +27,7 @@ rom=$1
 # the core for a file type
 core_of() {
 	case $1 in
+	# (QuickNES is installed too, faster but NTSC only: --core quicknes)
 	nes|fds|unf|unif)        echo fceumm ;;
 	gb|gbc|dmg)              echo gambatte ;;
 	# (snes9x2002 with its ARM renderer: a third faster than snes9x2005
@@ -61,7 +62,7 @@ esac
 # The gamepad: RetroArch's own "flat" overlay for the system
 case $core in
 snes9x200[25]) flat=snes ;;
-fceumm)        flat=nes ;;
+fceumm|quicknes) flat=nes ;;
 gambatte)      flat=gameboy ;;
 gpsp)          flat=gba ;;
 picodrive)     case $ext in sms|gg|sg) flat=sms ;; *) flat=genesis ;; esac ;;
@@ -80,7 +81,7 @@ mkdir -p /root/.config/retroarch
 [ -f $CFG ] || cp $R/defaults.cfg $CFG
 # what must be so on this device, whatever the menu says. input_max_users:
 # RetroArch polls every user's binds each frame; 8 (its default) cost
-# ~0.35 ms a frame more than 1 (2026-11-18). A second pad needs "2" here.
+# ~0.35 ms a frame more than 1. A second pad needs "2" here.
 cat > /run/n72-retro.cfg <<EOF
 video_driver = "gl1"
 video_context_driver = "kms"
