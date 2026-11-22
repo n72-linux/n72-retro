@@ -437,12 +437,16 @@ the others stay as they were.
 
 ## Kits: how to make and unpack them
 
-Kits hold only `retro/...`, owned by root. `build.sh kit` now runs on the
-Mac and packs with `n72-alpine/toolchain/roottar.py`, which writes every
-entry as 0:0 and refuses `.`, `./...` and `root` entries (until 2026-11-22
-kits were made in the container for that reason). Unpack them with
-`tar xzf KIT -C /root`. Never make a kit with the Mac's own tar, and never
-let one contain `./` or `./root/`. Unpacked as
+Kits hold only `retro/...`, owned by root, and until 2026-11-22 were made
+in the container (`build.sh kit`) for that reason. With the container's
+compilers gone, `build.sh kit` runs on the Mac and packs with
+`n72-alpine/toolchain/roottar.py`, which writes every entry as 0:0 and
+refuses `.`, `./...` and `root` entries. **Provisional:** the user has not
+confirmed Mac-made kits yet, so that kit is written as
+`n72-retro-kit.mac.tar.gz` and `n72-retro-kit.tar.gz` is still the last
+container-made one; list a Mac-made kit (`tar tvzf`) before unpacking it.
+Unpack kits with `tar xzf KIT -C /root`. Never make a kit with the Mac's
+own tar, and never let one contain `./` or `./root/`. Unpacked as
 root at `/`, such entries give `/` and `/root` the archive's owner and
 modes. On 2026-11-14 a Mac-made kit (uid 501) did exactly that, and
 Dropbear refused every key until `/root` was root-owned again.

@@ -4,8 +4,8 @@
 # gcc of n72-alpine/toolchain and the sysroot alpine-work/sysroot-armhf:
 #   sh n72-retro/build.sh [STEP...]
 #   N72_CC=clang sh n72-retro/build.sh [STEP...]     Homebrew clang + lld instead
-# STEP: retroarch, or a core name (fceumm gambatte snes9x2005 picodrive gpsp
-# pcsx_rearmed mame2003_plus; extra: snes9x2002 quicknes), or kit (pack the
+# STEP: retroarch, or a core name (fceumm gambatte snes9x2005 snes9x2002
+# quicknes picodrive gpsp pcsx_rearmed mame2003_plus), or kit (pack the
 # results for the device); default: all of them, then kit.
 # Sources are shallow git clones in alpine-work/src/retro (pinned commits
 # below); each build runs in a copy under n72-retro-build/work and only the
@@ -41,7 +41,7 @@ B=${N72_BUILD:-$ROOT/n72-retro-build/work}
 J=${J:-$(sysctl -n hw.ncpu 2>/dev/null || nproc)}
 MAKE=$(command -v gmake || echo make)
 SED=$(command -v gsed || echo sed)	# the variants' scripts use GNU sed's \|
-STEPS=${*:-"retroarch fceumm gambatte snes9x2005 picodrive gpsp pcsx_rearmed mame2003_plus kit"}
+STEPS=${*:-"retroarch fceumm gambatte snes9x2005 snes9x2002 quicknes picodrive gpsp pcsx_rearmed mame2003_plus kit"}
 
 N72_CC=${N72_CC:-gcc}
 case $N72_CC in
@@ -189,12 +189,13 @@ for s in $STEPS; do
 		# snapshot of its shared library, read-only from ../n72-gles (that
 		# checkout belongs to the GLES work; the device has the real one),
 		# in a prefix of this build's own, ahead of the sysroot's Mesa
-		G=$ROOT/n72-gles GP=$B/gles
-		[ -f "$G/build/libn72gles.so.1" ] || { echo "no $G/build/libn72gles.so.1: make -C n72-gles"; exit 1; }
+		G=$ROOT/n72-gles GP=$B/gles GB=build
+		[ "$N72_CC" = clang ] && [ -f "$G/build-clang/libn72gles.so.1" ] && GB=build-clang
+		[ -f "$G/$GB/libn72gles.so.1" ] || { echo "no $G/$GB/libn72gles.so.1: make -C n72-gles"; exit 1; }
 		rm -rf "$GP"; mkdir -p "$GP/include" "$GP/lib"
 		cp -R "$G/include/EGL" "$G/include/GLES" "$G/include/KHR" "$G/include/gbm.h" \
 			"$G/include/n72egl.h" "$GP/include/"
-		cp "$G/build/libn72gles.so.1" "$GP/lib/"
+		cp "$G/$GB/libn72gles.so.1" "$GP/lib/"
 		for l in libEGL libGLESv1_CM libgbm; do
 			ln -sf libn72gles.so.1 "$GP/lib/$l.so"
 		done
@@ -341,8 +342,12 @@ for s in $STEPS; do
 		# give / and /root this archive's owner and modes (a Mac-made one
 		# chowned /root to uid 501 once, and dropbear then refused all keys).
 		# roottar.py writes every entry as 0:0 and refuses such names.
-		python3 -I "$TC/roottar.py" "$OUT/n72-retro-kit.tar.gz" "$B/kit/root" retro
-		ls -l "$OUT/n72-retro-kit.tar.gz" ;;
+		# N72_KIT: the kit's file. n72-retro-kit.mac.tar.gz until the user
+		# has confirmed kits made on the Mac (the rule was: container-made
+		# only); n72-retro-kit.tar.gz stays the last container-made one.
+		KIT=${N72_KIT:-$OUT/n72-retro-kit.mac.tar.gz}
+		python3 -I "$TC/roottar.py" "$KIT" "$B/kit/root" retro
+		ls -l "$KIT" ;;
 	*) echo "unknown step $s"; exit 1 ;;
 	esac
 done
