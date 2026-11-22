@@ -1,24 +1,64 @@
 #!/bin/sh
 # Cross-build RetroArch and libretro cores for the iPod touch 2G (Alpine
-# armhf: ARMv6 ARM1176, VFPv2, hard float, musl) in the n72-alpine container,
-# with its clang wrapper and /sysroot. Run from the workspace:
-#   docker run --rm --tmpfs /build:size=1g,exec -v ~/n72-linux:/work \
-#       n72-alpine sh n72-retro/build.sh [STEP...]
+# armhf: ARMv6 ARM1176, VFPv2, hard float, musl) on the Mac, with the cross
+# gcc of n72-alpine/toolchain and the sysroot alpine-work/sysroot-armhf:
+#   sh n72-retro/build.sh [STEP...]
+#   N72_CC=clang sh n72-retro/build.sh [STEP...]     Homebrew clang + lld instead
 # STEP: retroarch, or a core name (fceumm gambatte snes9x2005 picodrive gpsp
-# pcsx_rearmed mame2003_plus), or kit (pack the results for the device);
-# default: all of them, then kit.
+# pcsx_rearmed mame2003_plus; extra: snes9x2002 quicknes), or kit (pack the
+# results for the device); default: all of them, then kit.
 # Sources are shallow git clones in alpine-work/src/retro (pinned commits
-# below); each build runs in /build (tmpfs: the Mac's disk is nearly full)
-# and only the results land in n72-retro-build/out (stripped) and
-# n72-retro-build/debug (unstripped, for addr2line).
+# below); each build runs in a copy under n72-retro-build/work and only the
+# results land in n72-retro-build/out (stripped) and n72-retro-build/debug
+# (unstripped, for addr2line).
+#
+# Variables (tools/variants*.sh use them for the build variants):
+#   N72_OPT    the flags given as CFLAGS/CXXFLAGS            (default "-O2 -g")
+#   N72_SED    a sed script applied to the core's makefiles after patching
+#   N72_CF     more flags, for compiling and linking (-flto, -fprofile-...)
+#   N72_ARGS   more make variables
+#   N72_OUT    where out/ and debug/ go                     (n72-retro-build)
+#   PGO_FROM   a directory of profiles, PGO_FROM/<core>/src/... mirroring
+#              the build tree: copied next to the objects before the build
+#   N72_PLAIN=1  no release recipe (below), just the flags given
+#
+# Release recipe (README "Core build tuning"): fceumm and snes9x2005 are
+# -O3 + PGO, snes9x2002 -O3 + LTO + PGO, where the profile is what makes -O3
+# pay. A gcc profile only fits the gcc release that wrote it: pgo/ is gcc
+# 15.2's (the container's compiler until 2026-11-22), and gcc 16 needs new
+# ones in pgo-gcc16/ (tools/variants-gcc.sh pgo-gen, tools/pgotrain.sh).
+# Without a profile for this compiler those cores are built -O2, the norm.
 set -e
-ROOT=/work
-NR=$ROOT/n72-retro
+NR=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$NR/.." && pwd)
+TC=$ROOT/n72-alpine/toolchain
+HOST=armv6-alpine-linux-musleabihf
+command -v $HOST-gcc >/dev/null || . "$TC/env.sh"
+SYSROOT=${N72_SYSROOT:-$ROOT/alpine-work/sysroot-armhf}
 SRC=$ROOT/alpine-work/src/retro
 OUT=${N72_OUT:-$ROOT/n72-retro-build}
-HOST=armv6-alpine-linux-musleabihf
-J=$(nproc)
+B=${N72_BUILD:-$ROOT/n72-retro-build/work}
+J=${J:-$(sysctl -n hw.ncpu 2>/dev/null || nproc)}
+MAKE=$(command -v gmake || echo make)
+SED=$(command -v gsed || echo sed)	# the variants' scripts use GNU sed's \|
 STEPS=${*:-"retroarch fceumm gambatte snes9x2005 picodrive gpsp pcsx_rearmed mame2003_plus kit"}
+
+N72_CC=${N72_CC:-gcc}
+case $N72_CC in
+gcc)   CC=$HOST-gcc CXX=$HOST-g++ AR=$HOST-gcc-ar ;;
+clang) CC=$HOST-clang CXX=$HOST-clang++ AR=$HOST-ar ;;
+*) echo "N72_CC: gcc or clang"; exit 1 ;;
+esac
+case "$($CC --version)" in *clang*) KIND=clang ;; *) KIND=gcc ;; esac
+STRIP=$HOST-strip READELF=$HOST-readelf
+export CC CXX AR STRIP
+export PKG_CONFIG_SYSROOT_DIR=$SYSROOT
+export PKG_CONFIG_LIBDIR=$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig
+# RetroArch's configure and the cores' makefiles ask uname what to build
+# for: on the Mac they would say Darwin (toolchain/cross-bin/uname)
+PATH="$TC/cross-bin:$PATH"; export PATH
+OPT=${N72_OPT:-"-O2 -g"}
+echo "compiler: $($CC --version | head -1)"
 
 # repository  commit (or tag)  for each step
 pin() {
@@ -37,105 +77,139 @@ pin() {
 	esac
 }
 
-# armhf libraries RetroArch links (cached .apks: no network on later runs)
-mkdir -p $ROOT/alpine-work/apk-cache
-apk add -q --root /sysroot --arch armhf --no-scripts --cache-dir $ROOT/alpine-work/apk-cache \
-	--keys-dir /usr/share/apk/keys/armhf \
-	libstdc++-dev g++ alsa-lib-dev zlib-dev libdrm-dev libudev-zero-dev
-# C++ (the image only has the C wrapper): clang++ with the sysroot's libstdc++
-CXXW=/usr/local/bin/$HOST-g++
-if [ ! -x $CXXW ]; then
-	sed 's/^exec clang /exec clang++ /' /usr/local/bin/$HOST-gcc > $CXXW
-	chmod 755 $CXXW
-	ln -sf $HOST-g++ /usr/local/bin/$HOST-c++
-fi
-# GNU as for assembly clang's integrated assembler rejects (-fno-integrated-as)
-ln -sf /usr/bin/arm-none-eabi-as /usr/local/bin/$HOST-as
-export CC=$HOST-gcc CXX=$HOST-g++ AR=$HOST-ar STRIP=$HOST-strip
-export PKG_CONFIG_SYSROOT_DIR=/sysroot
-export PKG_CONFIG_LIBDIR=/sysroot/usr/lib/pkgconfig:/sysroot/usr/share/pkgconfig
-# (overridable, for build variants: N72_OPT, N72_OUT, and N72_SED, a sed
-# script applied to the core's makefiles after patching)
-OPT=${N72_OPT:-"-O2 -g"}
+# armhf libraries RetroArch links: from the cached .apks when the sysroot
+# lacks them (no network)
+need() { [ -f "$SYSROOT/usr/include/$1" ] || python3 -I "$TC/sysroot-add.py" $2; }
+need libudev.h libudev-zero-dev
+need alsa/asoundlib.h alsa-lib-dev
+need zlib.h zlib-dev
+need xf86drm.h libdrm-dev
 
-# fetch (once) and copy the pinned tree into /build/<step>
+sed_i() { "$SED" -i.n72bak "$1" "$2" && rm -f "$2.n72bak"; }
+
+# fetch (once) and copy the pinned tree into $B/<step>
 prepare() {
 	set -- $(pin $1) $1
 	repo=$1 rev=$2 step=$3
-	if [ ! -d $SRC/$repo ]; then
+	if [ ! -d "$SRC/$repo" ]; then
 		# into a temporary directory first: a failed fetch leaves nothing
-		t=$SRC/.$repo.part; rm -rf $t; mkdir -p $SRC
+		t=$SRC/.$repo.part; rm -rf "$t"; mkdir -p "$SRC"
 		case $rev in
-		v*) git clone -q --depth 1 --branch $rev https://github.com/libretro/$repo.git $t ;;
-		*)  git init -q $t
-		    git -C $t remote add origin https://github.com/libretro/$repo.git
-		    git -C $t fetch -q --depth 1 origin $rev
-		    git -C $t -c advice.detachedHead=false checkout -q FETCH_HEAD ;;
+		v*) git clone -q --depth 1 --branch $rev https://github.com/libretro/$repo.git "$t" ;;
+		*)  git init -q "$t"
+		    git -C "$t" remote add origin https://github.com/libretro/$repo.git
+		    git -C "$t" fetch -q --depth 1 origin $rev
+		    git -C "$t" -c advice.detachedHead=false checkout -q FETCH_HEAD ;;
 		esac
-		git -C $t submodule -q update --init --recursive --depth 1
-		mv $t $SRC/$repo
+		git -C "$t" submodule -q update --init --recursive --depth 1
+		mv "$t" "$SRC/$repo"
 	fi
-	rm -rf /build/$step
-	cp -a $SRC/$repo /build/$step
-	for p in $NR/patches/$step/*.patch; do
-		[ -f "$p" ] && patch -d /build/$step -p1 -s < $p
+	rm -rf "$B/$step"; mkdir -p "$B"
+	cp -a "$SRC/$repo" "$B/$step"
+	for p in "$NR"/patches/$step/*.patch; do
+		[ -f "$p" ] && patch -d "$B/$step" -p1 -s < "$p"
 	done
-	cd /build/$step
-	if [ -n "$N72_SED" ]; then
-		for mk in Makefile Makefile.libretro Makefile.common; do
-			[ -f $mk ] && sed -i "$N72_SED" $mk
-		done
-	fi
+	cd "$B/$step"
+	# a training run's profiles, next to the objects where -fprofile-use looks
+	[ -n "$PGO_FROM" ] && [ -d "$PGO_FROM/$step/src" ] && cp -a "$PGO_FROM/$step/src/." .
+	for mk in Makefile Makefile.libretro Makefile.common; do
+		[ -f $mk ] || continue
+		[ -n "$BASE_SED" ] && sed_i "$BASE_SED" $mk
+		[ -n "$N72_SED" ] && sed_i "$N72_SED" $mk
+	done
+	return 0
 }
 
 # install a core's .so (stripped) and its unstripped twin
 put_core() {
 	# musl's loader cannot apply text relocations: refuse such a core
-	if llvm-readelf -d $1 | grep -q TEXTREL; then
+	if $READELF -d $1 | grep -q TEXTREL; then
 		echo "$1 has text relocations"; exit 1
 	fi
 	# nor initial-exec TLS: musl has no static TLS reserve for dlopen()
-	if llvm-readelf -r $1 | grep -q TLS_TPOFF; then
+	if $READELF -r $1 | grep -q TLS_TPOFF; then
 		echo "$1 uses initial-exec TLS"; exit 1
 	fi
-	mkdir -p $OUT/out/cores $OUT/debug
-	cp $1 $OUT/debug/
-	cp $1 $OUT/out/cores/
-	$STRIP $OUT/out/cores/${1##*/}
-	ls -l $OUT/out/cores/${1##*/}
+	mkdir -p "$OUT/out/cores" "$OUT/debug"
+	cp $1 "$OUT/debug/"
+	cp $1 "$OUT/out/cores/"
+	case " $N72_CF " in
+	*" -fprofile-generate"*)	# (instrumented: left whole)
+		# its .gcda paths are this build tree's ($B/<step>/...): how many
+		# leading directories pgotrain.sh has libgcov strip (GCOV_PREFIX_STRIP)
+		# so that the profiles land as <core>/src/..., the layout PGO_FROM takes
+		printf %s "$B/$s" | tr -cd / | wc -c | tr -d ' ' > "$OUT/pgo-strip" ;;
+	*) $STRIP "$OUT/out/cores/${1##*/}" ;;
+	esac
+	ls -l "$OUT/out/cores/${1##*/}"
 }
 
 # Makefile.libretro builds: our compiler, ARMv6 flags, no -march guesses
 # (flags through the environment: a command-line CFLAGS would wipe the
 # makefiles' own CFLAGS += lines)
 core_make() {
-	CFLAGS="$OPT" CXXFLAGS="$OPT" make -j$J -f ${MK:-Makefile.libretro} platform=${PLAT:-unix} \
-		CC=$CC CXX=$CXX AR=$AR "$@"
+	CFLAGS="$OPT $N72_CF" CXXFLAGS="$OPT $N72_CF" LDFLAGS="$N72_CF $LDFLAGS" \
+		$MAKE -j$J -f ${MK:-Makefile.libretro} platform=${PLAT:-unix} \
+		CC=$CC CXX=$CXX AR=$AR "$@" $N72_ARGS
+}
+
+# The release recipe of a profiled core, when a profile for this compiler is
+# there (see the head of this file): sets N72_SED, N72_CF, PGO_FROM.
+O3='s/-O2\([[:space:]]\|$\)/-O3\1/g'
+NB='s/-fno-builtin//g'
+release_recipe() {	# core [lto]
+	[ -n "$N72_PLAIN$N72_SED$N72_CF$PGO_FROM" ] && return 0	# a variant: as given
+	[ "$KIND" = gcc ] || return 0
+	P="$NR/pgo-gcc$($CC -dumpversion | cut -d. -f1)"
+	if [ -d "$P/$1/src" ]; then
+		PGO_FROM=$P
+		N72_SED="$O3;$NB"
+		N72_CF="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
+		[ "$2" = lto ] && N72_CF="-flto=$J $N72_CF"
+		echo "$1: -O3 + PGO${2:+ + LTO} ($P/$1)"
+	else
+		echo "$1: no profile for this compiler in $P/$1: built -O2, not the measured -O3 + PGO"
+	fi
+	return 0
+}
+recipe_done() { [ -n "$RECIPE" ] && unset N72_SED N72_CF PGO_FROM; RECIPE=; return 0; }
+with_recipe() {	# core [lto]: release_recipe, remembering to undo it
+	RECIPE=
+	[ -z "$N72_PLAIN$N72_SED$N72_CF$PGO_FROM" ] && RECIPE=1
+	release_recipe "$@"
 }
 
 for s in $STEPS; do
 	echo "=== $s"
+	BASE_SED= MK= PLAT=
 	case $s in
 	retroarch)
 		prepare retroarch
 		# n72-gles (OpenGL ES 1.1, EGL, GBM on the MBX): its headers and a
 		# snapshot of its shared library, read-only from ../n72-gles (that
-		# checkout belongs to the GLES work; the device has the real one)
-		G=$ROOT/n72-gles
-		cp -R $G/include/EGL $G/include/GLES $G/include/KHR $G/include/gbm.h \
-			$G/include/n72egl.h /sysroot/usr/include/
-		cp $G/build/libn72gles.so.1 /sysroot/usr/lib/
+		# checkout belongs to the GLES work; the device has the real one),
+		# in a prefix of this build's own, ahead of the sysroot's Mesa
+		G=$ROOT/n72-gles GP=$B/gles
+		[ -f "$G/build/libn72gles.so.1" ] || { echo "no $G/build/libn72gles.so.1: make -C n72-gles"; exit 1; }
+		rm -rf "$GP"; mkdir -p "$GP/include" "$GP/lib"
+		cp -R "$G/include/EGL" "$G/include/GLES" "$G/include/KHR" "$G/include/gbm.h" \
+			"$G/include/n72egl.h" "$GP/include/"
+		cp "$G/build/libn72gles.so.1" "$GP/lib/"
 		for l in libEGL libGLESv1_CM libgbm; do
-			ln -sf libn72gles.so.1 /sysroot/usr/lib/$l.so
+			ln -sf libn72gles.so.1 "$GP/lib/$l.so"
 		done
 		for pc in egl glesv1_cm gbm; do
-			sed 's:@PREFIX@:/usr:' $G/pkgconfig/$pc.pc.in > /sysroot/usr/lib/pkgconfig/$pc.pc
+			[ -f "$SYSROOT/usr/lib/pkgconfig/$pc.pc" ] && continue
+			echo "the sysroot has no $pc.pc (python3 -I n72-alpine/toolchain/sysroot-add.py mesa-dev)"; exit 1
 		done
 		# the gl1 driver on GLES 1.1 (patch 0001) over the KMS/GBM context,
 		# turned by the display (0002, 0003); udev input with every finger
 		# as a pointer, for overlays (0004, libudev-zero); ALSA, threads,
-		# the command port, RGUI for debugging.
-		CFLAGS="$OPT" CXXFLAGS="$OPT" ./configure --prefix=/usr --sysconfdir=/etc \
+		# the command port, RGUI for debugging. (xdelta off: it would link
+		# liblzma, which configure finds now that the sysroot has it; the
+		# container's sysroot did not, and the device build never had it.)
+		CFLAGS="$OPT $N72_CF -I$GP/include" CXXFLAGS="$OPT $N72_CF -I$GP/include" \
+		LDFLAGS="$N72_CF -L$GP/lib" ./configure --prefix=/usr --sysconfdir=/etc \
 			--disable-x11 --disable-wayland --disable-vulkan --disable-opengl \
 			--disable-opengl_core --enable-egl --enable-kms --enable-opengles1 \
 			--disable-sdl --disable-sdl2 --disable-qt --disable-ffmpeg \
@@ -147,43 +221,65 @@ for s in $STEPS; do
 			--disable-online_updater --disable-ssl --disable-builtinmbedtls \
 			--disable-cdrom --disable-shaderpipeline \
 			--disable-glsl --disable-cg --disable-slang --disable-spirv_cross \
-			--disable-glslang \
+			--disable-glslang --disable-xdelta \
 			--enable-alsa --enable-threads --enable-command --enable-networking \
 			--enable-zlib --enable-floathard
 		grep -q '^HAVE_OPENGLES1 = 1' config.mk || { echo "no OpenGL ES 1.1"; exit 1; }
 		grep -q '^HAVE_KMS = 1' config.mk || { echo "no KMS context"; exit 1; }
-		make -j$J
-		mkdir -p $OUT/out/bin $OUT/debug
-		cp retroarch $OUT/debug/
-		cp retroarch $OUT/out/bin/
-		$STRIP $OUT/out/bin/retroarch
-		ls -l $OUT/out/bin/retroarch
+		$MAKE -j$J $N72_ARGS
+		$READELF -d retroarch | grep -q 'libn72gles.so.1' || { echo "retroarch is not linked to libn72gles.so.1"; exit 1; }
+		mkdir -p "$OUT/out/bin" "$OUT/debug"
+		cp retroarch "$OUT/debug/"
+		cp retroarch "$OUT/out/bin/"
+		$STRIP "$OUT/out/bin/retroarch"
+		ls -l "$OUT/out/bin/retroarch"
 		;;
 	fceumm)
+		with_recipe fceumm
 		prepare fceumm
 		core_make
-		put_core fceumm_libretro.so ;;
+		put_core fceumm_libretro.so
+		recipe_done ;;
 	gambatte)
 		prepare gambatte
 		core_make
 		put_core gambatte_libretro.so ;;
 	snes9x2005)
+		with_recipe snes9x2005
 		prepare snes9x2005
 		MK=Makefile core_make
-		put_core snes9x2005_libretro.so ;;
-	snes9x2002|quicknes)	# (extra cores, built with gcc: variants-gcc.sh)
-		prepare $s ;;
+		put_core snes9x2005_libretro.so
+		recipe_done ;;
+	snes9x2002)
+		# its ARM renderer (as on the 3DS and Miyoo: ARM_ASM=1 without the
+		# assembly CPU and SPC700; our patch fixes its operand constraints),
+		# at -O2 like the others unless N72_SED says otherwise (its Makefile
+		# says -O3), and -Wno-error=incompatible-pointer-types: the renderer
+		# assigns functions with a uint32 Offset to pointers with an int32
+		# one, the same in the ABI, an error since gcc 14
+		with_recipe snes9x2002 lto
+		BASE_SED='s/-O3 -DNDEBUG/-O2 -DNDEBUG/'
+		prepare snes9x2002
+		OPT="$OPT -Wno-error=incompatible-pointer-types" MK=Makefile core_make \
+			${SNES9X2002_ARGS:-ARM_ASM=1 ASM_CPU=0 ASM_SPC700=0}
+		put_core snes9x2002_libretro.so
+		recipe_done ;;
+	quicknes)
+		prepare quicknes
+		MK=Makefile core_make
+		put_core quicknes_libretro.so ;;
 	picodrive)
 		prepare picodrive
 		# ARCH=arm picks its ARM defaults: Cyclone 68000 and DRZ80 in
 		# assembly, SH2 and SVP dynarecs, assembly renderer and mixer
 		# Its assembly is pre-UAL (stmneia...): GNU as, not clang's.
 		# The Cyclone generator runs here: build it with the host compiler.
-		apk add -q --cache-dir $ROOT/alpine-work/apk-cache g++ >/dev/null
 		# (CC through the environment only: a command-line CC would reach
 		# the generator's sub-make too)
-		CFLAGS="$OPT -fno-integrated-as" make -j$J -f Makefile.libretro \
-			platform=unix ARCH=arm HAVE_ARMv6=1 CYCLONE_CC=gcc CYCLONE_CXX=g++
+		AS_OPT=; [ "$KIND" = clang ] && AS_OPT=-fno-integrated-as
+		CFLAGS="$OPT $N72_CF $AS_OPT" LDFLAGS="$N72_CF" $MAKE -j$J -f Makefile.libretro \
+			platform=unix ARCH=arm HAVE_ARMv6=1 \
+			CYCLONE_CC="${HOSTCC:-cc}" CYCLONE_CXX="${HOSTCXX:-c++}" $N72_ARGS
 		put_core picodrive_libretro.so ;;
 	gpsp)
 		prepare gpsp
@@ -193,7 +289,8 @@ for s in $STEPS; do
 		prepare pcsx_rearmed
 		# ari64 ARM dynarec; no NEON on the ARM1176, so the unai GPU.
 		# Its assembly is pre-UAL (ldmeqfd...): GNU as, not clang's.
-		OPT="$OPT -fno-integrated-as" core_make ARCH=arm DYNAREC=ari64 HAVE_NEON=0 \
+		AS_OPT=; [ "$KIND" = clang ] && AS_OPT=-fno-integrated-as
+		OPT="$OPT $AS_OPT" core_make ARCH=arm DYNAREC=ari64 HAVE_NEON=0 \
 			BUILTIN_GPU=unai
 		put_core pcsx_rearmed_libretro.so ;;
 	mame2003_plus)
@@ -204,49 +301,48 @@ for s in $STEPS; do
 		# the build variants (tools/variants*.sh) with retrobench and the
 		# bench/PGO scripts: retro/variants/<variant>/<core>.so, root-owned,
 		# for tar xzf ... -C /root
-		K=/build/vkit/retro; rm -rf /build/vkit; mkdir -p $K/variants
-		for d in $OUT/variants/*/; do
-			v=$(basename $d); mkdir -p $K/variants/$v
-			cp $d/out/cores/*.so $K/variants/$v/
-			case $v in *pgogen*) ;; *) $STRIP $K/variants/$v/*.so ;; esac
+		K=$B/vkit/retro; rm -rf "$B/vkit"; mkdir -p "$K/variants"
+		for d in "$OUT"/variants/*/; do
+			v=$(basename "$d"); mkdir -p "$K/variants/$v"
+			cp "$d"/out/cores/*.so "$K/variants/$v/"
+			case $v in
+			*pgogen*) [ -f "$d/pgo-strip" ] && cp "$d/pgo-strip" "$K/pgo-strip" ;;
+			*) $STRIP "$K/variants/$v"/*.so ;;
+			esac
 		done
-		cp $OUT/retrobench $NR/tools/variantbench.sh $NR/tools/pgotrain.sh $K/
-		chown -R 0:0 $K
-		tar -C /build/vkit -czf $OUT/n72-retro-variants.tar.gz --numeric-owner retro
-		ls -l $OUT/n72-retro-variants.tar.gz ;;
+		cp "$OUT/retrobench" "$NR/tools/variantbench.sh" "$NR/tools/pgotrain.sh" "$K/"
+		python3 -I "$TC/roottar.py" "$OUT/n72-retro-variants.tar.gz" "$B/vkit" retro
+		ls -l "$OUT/n72-retro-variants.tar.gz" ;;
 	kit)
 		# the phase 0 kit for the device: /root/retro/{bin,cores} + bench tools
-		K=/build/kit/root/retro; rm -rf /build/kit; mkdir -p $K
-		cp -a $OUT/out/bin $OUT/out/cores $K/
+		K=$B/kit/root/retro; rm -rf "$B/kit"; mkdir -p "$K"
+		cp -a "$OUT/out/bin" "$OUT/out/cores" "$K/"
 		# RetroArch's own "flat" gamepads, one layout per system
 		# (libretro/common-overlays, CC-BY-4.0; see overlays/flat/SOURCE)
 		CO=$SRC/common-overlays
-		if [ -d $CO/gamepads/flat ]; then
-			mkdir -p $K/overlays/flat
-			cp -a $CO/gamepads/flat/*.cfg $CO/gamepads/flat/img $K/overlays/flat/
-			cp $CO/COPYING $K/overlays/flat/COPYING
+		if [ -d "$CO/gamepads/flat" ]; then
+			mkdir -p "$K/overlays/flat"
+			cp -a "$CO"/gamepads/flat/*.cfg "$CO/gamepads/flat/img" "$K/overlays/flat/"
+			cp "$CO/COPYING" "$K/overlays/flat/COPYING"
 			printf '%s\n' "RetroArch's \"flat\" gamepad overlays, from" \
 				"https://github.com/libretro/common-overlays (gamepads/flat)," \
-				"commit $(git -C $CO rev-parse --short HEAD), licence CC-BY-4.0 (COPYING)." \
-				> $K/overlays/flat/SOURCE
+				"commit $(git -C "$CO" rev-parse --short HEAD), licence CC-BY-4.0 (COPYING)." \
+				> "$K/overlays/flat/SOURCE"
 		fi
 		# libudev-zero (RetroArch's udev input) beside it, not as a system
 		# package: the scripts set LD_LIBRARY_PATH=/root/retro/lib
-		apk add -q --root /sysroot --arch armhf --no-scripts \
-			--cache-dir $ROOT/alpine-work/apk-cache \
-			--keys-dir /usr/share/apk/keys/armhf libudev-zero >/dev/null
-		mkdir -p $K/lib
-		cp -a /sysroot/usr/lib/libudev.so.1* $K/lib/
-		ls $K/lib
-		cp $NR/tools/bench.cfg $NR/tools/corebench.sh $NR/tools/play.cfg $NR/tools/play.sh \
-			$NR/tools/n72-retro-launch $NR/tools/defaults.cfg $NR/tools/benchall.sh $NR/tools/quiet.sh $NR/tools/fpsbench.sh $K/
+		mkdir -p "$K/lib"
+		cp -a "$SYSROOT"/usr/lib/libudev.so.1* "$K/lib/"
+		ls "$K/lib"
+		cp "$NR/tools/bench.cfg" "$NR/tools/corebench.sh" "$NR/tools/play.cfg" "$NR/tools/play.sh" \
+			"$NR/tools/n72-retro-launch" "$NR/tools/defaults.cfg" "$NR/tools/benchall.sh" "$NR/tools/quiet.sh" "$NR/tools/fpsbench.sh" "$K/"
 		# only retro/... and root-owned: extract with tar xzf ... -C /root.
 		# Never "./" or "./root" entries: extracting those as root would
 		# give / and /root this archive's owner and modes (a Mac-made one
-		# chowned /root to uid 501 once, and dropbear then refused all keys)
-		chown -R 0:0 /build/kit/root/retro
-		tar -C /build/kit/root -czf $OUT/n72-retro-kit.tar.gz --numeric-owner retro
-		ls -l $OUT/n72-retro-kit.tar.gz ;;
+		# chowned /root to uid 501 once, and dropbear then refused all keys).
+		# roottar.py writes every entry as 0:0 and refuses such names.
+		python3 -I "$TC/roottar.py" "$OUT/n72-retro-kit.tar.gz" "$B/kit/root" retro
+		ls -l "$OUT/n72-retro-kit.tar.gz" ;;
 	*) echo "unknown step $s"; exit 1 ;;
 	esac
 done

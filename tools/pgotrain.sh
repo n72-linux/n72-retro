@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Train the instrumented cores (variants-gcc.sh pgo-gen: one per level,
 # /root/retro/variants/gcc-o2-pgogen and gcc-o3-builtin-pgogen) on gameplay:
 # retrobench drives each test game with scripted buttons (RETROBENCH_PAD).
@@ -20,6 +21,12 @@
 # tapped every 20 frames, B (jump) every 160 or 110; that survives past frame
 # 2000 (idle, Game Over comes within ~400 frames), so the runs end at 2300.
 R=/root/retro B=${RETROBENCH:-$R/retrobench} OUT=${PGO_OUT:-$R/pgo} G=${PGO_GAMES:-$R/games}
+# Where libgcov writes: the cores' .gcda paths are their objects' build paths.
+# Container builds had /src/...; Mac builds have the Mac's build tree, and
+# the kit's pgo-strip says how many leading directories to drop so that the
+# result is again <core>/src/... (PGO_STRIP overrides).
+GSTRIP=${PGO_STRIP:-$(cat "${0%/*}/pgo-strip" 2>/dev/null || echo 0)}
+GSUB=; [ "$GSTRIP" = 0 ] || GSUB=/src
 export LD_LIBRARY_PATH=$R/lib
 NES_PAD="200-210:4;300-310:3;700-900:7;950-960:8;1000-1300:6;1350-1360:8;1400-1800:7;1850-1860:8;1900-2300:6;2400-2700:7;2750-2760:8;2800-3200:6"
 . ${0%/*}/padgen.sh
@@ -34,13 +41,13 @@ for lv in ${PGO_LEVELS:-o2:gcc-o2-pgogen o3:gcc-o3-builtin-pgogen}; do
 		P=$OUT/$l/$c; mkdir -p $P
 		case $c in
 		fceumm)
-			GCOV_PREFIX=$P GCOV_PREFIX_STRIP=0 RETROBENCH_OPT=fceumm_region=PAL \
+			GCOV_PREFIX=$P$GSUB GCOV_PREFIX_STRIP=$GSTRIP RETROBENCH_OPT=fceumm_region=PAL \
 				RETROBENCH_PAD="$NES_PAD" $B $D/${c}_libretro.so $G/nes/RoboRun-NES_1.1.nes 3300 300 ;;
 		snes9x*)
-			GCOV_PREFIX=$P GCOV_PREFIX_STRIP=0 \
+			GCOV_PREFIX=$P$GSUB GCOV_PREFIX_STRIP=$GSTRIP \
 				$B $D/${c}_libretro.so $G/snes/gothicvania.sfc 900 300
 			for pad in "$SNES_PAD1" "$SNES_PAD2"; do
-				GCOV_PREFIX=$P GCOV_PREFIX_STRIP=0 RETROBENCH_PAD="$pad" \
+				GCOV_PREFIX=$P$GSUB GCOV_PREFIX_STRIP=$GSTRIP RETROBENCH_PAD="$pad" \
 					$B $D/${c}_libretro.so $G/snes/gothicvania.sfc 2000 300
 			done ;;
 		esac

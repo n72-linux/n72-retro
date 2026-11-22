@@ -68,13 +68,17 @@ from); not yet measured end to end in RetroArch.
 
 ## Build
 
-    docker run --rm --tmpfs /build:size=1g,exec -v ~/n72-linux:/work \
-        n72-alpine sh n72-retro/build.sh [STEP...]
+    sh n72-retro/build.sh [STEP...]
+
+On the Mac, with the cross gcc of `n72-alpine/toolchain` (its README;
+`N72_CC=clang` for clang). Until 2026-11-22 this ran in the n72-alpine
+container: clang for RetroArch and most cores, Alpine's gcc 15.2 under qemu
+for the tuned ones. The measurements below are of those builds.
 
 Steps: `retroarch`, `fceumm`, `gambatte`, `snes9x2005`, `picodrive`, `gpsp`,
 `pcsx_rearmed`, `mame2003_plus`, `kit`. Pinned sources are shallow clones in
-`alpine-work/src/retro`. Builds run in the tmpfs, because the Mac's disk is
-nearly full. Results go to `n72-retro-build/out` (stripped) and
+`alpine-work/src/retro`. Each build runs in a copy under
+`n72-retro-build/work`. Results go to `n72-retro-build/out` (stripped) and
 `n72-retro-build/debug` (unstripped). `kit` packs
 `n72-retro-build/n72-retro-kit.tar.gz`, which unpacks into
 `/root/retro` on the device.
@@ -370,8 +374,11 @@ gambatte is built with gcc -O2. This is the `release` mode of
 `tools/variants-gcc.sh`, which runs after `build.sh`'s core steps and
 before `kit`:
 
-    docker run --rm --privileged --tmpfs /build:size=1g,exec \
-        -v ~/n72-linux:/work n72-alpine sh n72-retro/tools/variants-gcc.sh release
+    sh n72-retro/tools/variants-gcc.sh release
+
+(Since 2026-11-22 `build.sh` applies this recipe itself when a profile for
+its gcc exists: `pgo/` is gcc 15.2's and gcc 16 cannot read it, so until
+`pgo-gcc16/` is trained these three cores build at -O2.)
 
 The other cores stay clang -O2 until their gcc builds have been measured.
 
@@ -430,9 +437,12 @@ the others stay as they were.
 
 ## Kits: how to make and unpack them
 
-Kits hold only `retro/...`, owned by root, and are made in the container
-(`build.sh kit`). Unpack them with `tar xzf KIT -C /root`. Never make a
-kit on the Mac, and never let one contain `./` or `./root/`. Unpacked as
+Kits hold only `retro/...`, owned by root. `build.sh kit` now runs on the
+Mac and packs with `n72-alpine/toolchain/roottar.py`, which writes every
+entry as 0:0 and refuses `.`, `./...` and `root` entries (until 2026-11-22
+kits were made in the container for that reason). Unpack them with
+`tar xzf KIT -C /root`. Never make a kit with the Mac's own tar, and never
+let one contain `./` or `./root/`. Unpacked as
 root at `/`, such entries give `/` and `/root` the archive's owner and
 modes. On 2026-11-14 a Mac-made kit (uid 501) did exactly that, and
 Dropbear refused every key until `/root` was root-owned again.
@@ -476,8 +486,8 @@ With profiles, -O3 wins: against the clang -O2 release that's −17% for
 both cores. gambatte (µCity) with gcc -O2: 4.07 ms against clang -O2's
 4.41 (−8%).
 
-Note: Docker here is colima, a 3.8 GB VM. Keep `--tmpfs /build` at about
-1 GB; a 3 GB tmpfs build crashed the VM on 2026-11-14.
+(These variants were built in the container. Since 2026-11-22
+`tools/variants-gcc.sh` runs on the Mac with the cross gcc.)
 
 ### On screen with the tuned cores (2026-11-14, kernel #39)
 
