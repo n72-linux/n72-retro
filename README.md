@@ -54,7 +54,8 @@ Tried and dropped (equal-quality rule, measured on the device):
 - gl1 overlay pictures in one texture, one draw (0016, reverted): 0.3 ms
   saved, but 873 pixels at button outlines differ by up to 7/255.
 Asked for (n72-gles, native runner session): GL_EXT_unpack_subimage, so
-gl1 need not copy each frame row by row (~0.8 ms).
+gl1 need not copy each frame row by row (~0.8 ms); patch 0016 now uses it
+(the number 0016 above was the overlay attempt, reverted before this one).
 `retrobench` takes `RETROBENCH_STATE` (a RetroArch .state, uncompressed)
 and `RETROBENCH_CRC` (a checksum of all frames, for equal-output checks),
 `RETROBENCH_OPT` (core options), `RETROBENCH_PAD` (buttons held over frame
@@ -75,8 +76,10 @@ On the Mac, with the cross gcc of `n72-alpine/toolchain` (its README;
 container: clang for RetroArch and most cores, Alpine's gcc 15.2 under qemu
 for the tuned ones. The measurements below are of those builds.
 
-Steps: `retroarch`, `fceumm`, `gambatte`, `snes9x2005`, `picodrive`, `gpsp`,
-`pcsx_rearmed`, `mame2003_plus`, `kit`. Pinned sources are shallow clones in
+Steps: `retroarch`, `fceumm`, `gambatte`, `snes9x2005`, `snes9x2002`,
+`quicknes`, `picodrive`, `gpsp`, `pcsx_rearmed`, `mame2003_plus`, `kit`
+(all of them, then `kit`, when none is named). `vkit` packs the build
+variants (see "Core build tuning"). Pinned sources are shallow clones in
 `alpine-work/src/retro`. Each build runs in a copy under
 `n72-retro-build/work`. Results go to `n72-retro-build/out` (stripped) and
 `n72-retro-build/debug` (unstripped). `kit` packs
@@ -85,8 +88,8 @@ Steps: `retroarch`, `fceumm`, `gambatte`, `snes9x2005`, `picodrive`, `gpsp`,
 
 RetroArch 1.22.2 configuration: the gl1 video driver on OpenGL ES 1.1 over
 the KMS/GBM context (n72-gles), ALSA, threads, the command port, and RGUI
-for debugging. No input driver yet (phase 2). The build links against a
-read-only snapshot of `../n72-gles` (headers and `build/libn72gles.so.1`);
+for debugging, and udev input (libudev-zero, patch 0004). The build links against a
+read-only snapshot of `../n72-gles` (headers and `build/libn72gles.so.1`, or `build-clang/` with `N72_CC=clang`);
 the device uses its installed n72-gles.
 
 ## RetroArch patches (`patches/retroarch`)
@@ -131,6 +134,13 @@ The patches are made from the `n72` branch of the worktree
 - 0005 `RETROARCH_DRM_DRIVER=n72-clcd` picks the KMS device by its DRM
   driver's name (layer 0). Card numbers aren't stable across kernels, so
   the scripts set it.
+- 0007, 0009, 0011 `RETROARCH_N72_TIMING=1`: per-stage frame timing on
+  stderr (video stages, core run and audio flush, the audio write).
+  0008 says why udev input init failed. 0013 `RETROARCH_N72_TOUCHLOG`
+  logs each touch. 0014 `check_window` reports the turned frame buffer
+  size. 0015 draws the overlay in gl1. 0016 uploads a frame wider in
+  memory than on screen in place (`GL_EXT_unpack_subimage`). 0017 is the
+  faster 16-bit sinc path (see below).
 
 Device tests (phase 1): `/root/retro/play.sh CORE ROM [SECS]` with
 `play.cfg` (gl1 + kms, vsync, ALSA, orientation 1). Things to check first:
@@ -148,8 +158,8 @@ Device tests (phase 1): `/root/retro/play.sh CORE ROM [SECS]` with
 ## Build notes
 
 - clang's integrated assembler rejects pre-UAL ARM syntax (`ldmeqfd`,
-  `stmneia`), so pcsx_rearmed and picodrive use GNU as (`-fno-integrated-as`;
-  `armv6-…-as` links to `arm-none-eabi-as`).
+  `stmneia`), so with `N72_CC=clang` pcsx_rearmed and picodrive use GNU as
+  (`-fno-integrated-as`; `armv6-…-as` links to `arm-none-eabi-as`).
 - musl's loader cannot apply text relocations, so `put_core` refuses any
   core with TEXTREL. Two ARMv6 assembly paths loaded absolute addresses and
   are patched to load them PC-relative: pcsx_rearmed's dfsound `load_varadr`
@@ -159,10 +169,10 @@ Device tests (phase 1): `/root/retro/play.sh CORE ROM [SECS]` with
   mame2003-plus's ST-V video forced that model (`patches/mame2003_plus/0001`:
   glibc only), so `put_core` also refuses any core with TLS_TPOFF.
 - picodrive builds its Cyclone 68000 generator with the host compiler
-  (`CYCLONE_CC=gcc`). Pass CC through the environment only, or the sub-make
+  (`CYCLONE_CC`, from `HOSTCC`, default `cc`). Pass CC through the environment only, or the sub-make
   gets the cross compiler.
 - picodrive's Makefile took "clang" to mean Apple's ld64 (`-Wl,-map`); patch
-  0001 decides by OS instead.
+  0001 decides by OS (`uname -s`) instead.
 - Checked under `qemu-arm -cpu arm1176`: every core loads and initialises.
 
 ## Overlays (phase 2)
@@ -178,8 +188,7 @@ overlays.)
 core from the file type (NES, GB/GBC, SNES, Mega Drive/SMS/GG/32X, GBA,
 PS1 cue/chd/pbp, arcade zip). It turns the picture to n72-ui's landscape
 side (n72-ui's 90/270 equal DRM's on both layers, so screen_orientation is
-1 or 3) and takes the overlay set from n72-ui's accent and dark/light in
-`/var/lib/n72/ui.conf`. It runs RetroArch with `play.cfg` plus
+1 or 3) and takes RetroArch's flat overlay for the core's system. It runs RetroArch with `play.cfg` plus
 `/run/n72-retro.cfg`. The Games app (phase 3) will start games through
 it.
 
@@ -369,7 +378,8 @@ lowering its quality.
 ### Release cores
 
 snes9x2005 and fceumm are built with gcc -O3 + PGO, using the profiles in
-`pgo/` (from `pgotrain.sh`; they belong to the pinned sources and flags).
+`pgo-gcc<major>/` (from `pgotrain.sh`; they belong to the pinned sources,
+the flags and the gcc release).
 gambatte is built with gcc -O2. This is the `release` mode of
 `tools/variants-gcc.sh`, which runs after `build.sh`'s core steps and
 before `kit`:
@@ -377,17 +387,20 @@ before `kit`:
     sh n72-retro/tools/variants-gcc.sh release
 
 (Since 2026-11-22 `build.sh` applies this recipe itself when a profile for
-its gcc exists: `pgo/` is gcc 15.2's and gcc 16 cannot read it, so until
-`pgo-gcc16/` is trained these three cores build at -O2.)
+its gcc exists, in `pgo-gcc<major>/`. gcc 15.2's profiles, which the cores
+installed until now were built from, were in `pgo/`; gcc 16 cannot read
+them and they left the tree on 2026-11-23 (they are in git at 36aa16b). Until
+`pgo-gcc16/` is trained snes9x2005, fceumm and snes9x2002 build at -O2. `variants-gcc.sh release` reads `pgo-gcc<major>/`
+too.)
 
-The other cores stay clang -O2 until their gcc builds have been measured.
+The other cores stay at -O2 (clang until 2026-11-22, now the cross gcc unless `N72_CC=clang`) until their gcc builds have been measured.
 
 ### SNES: snes9x2002 is the default (2026-11-17)
 
 `n72-retro-launch` starts SNES files with snes9x2002, at the user's
 choice; snes9x2005 stays installed (`--core snes9x2005`). snes9x2002 is
 built with its ARM renderer (`ARM_ASM=1`, without the assembly CPU and
-SPC700), gcc -O2 + PGO (`pgo/snes9x2002`), and
+SPC700), gcc -O2 + PGO (`pgo-gcc<major>/snes9x2002`), and
 `patches/snes9x2002/0001`: upstream's inline asm writes registers it
 declares as input-only operands, which crashed the -O3 build
 (`tools/asmcheck.py` finds them, `tools/asmfix.py` made the patch).
@@ -437,16 +450,14 @@ the others stay as they were.
 
 ## Kits: how to make and unpack them
 
-Kits hold only `retro/...`, owned by root, and until 2026-11-22 were made
-in the container (`build.sh kit`) for that reason. With the container's
-compilers gone, `build.sh kit` runs on the Mac and packs with
-`n72-alpine/toolchain/roottar.py`, which writes every entry as 0:0 and
-refuses `.`, `./...` and `root` entries. **Provisional:** the user has not
-confirmed Mac-made kits yet, so that kit is written as
-`n72-retro-kit.mac.tar.gz` and `n72-retro-kit.tar.gz` is still the last
-container-made one; list a Mac-made kit (`tar tvzf`) before unpacking it.
-Unpack kits with `tar xzf KIT -C /root`. Never make a kit with the Mac's
-own tar, and never let one contain `./` or `./root/`. Unpacked as
+Kits hold only `retro/...`, owned by root. `build.sh kit` runs on the Mac
+and packs with `n72-alpine/toolchain/roottar.py`, which writes every entry
+as 0:0, leaves out macOS metadata and refuses `.`, `./...` and `root`
+entries (the user's OK for Mac-made kits: 2026-11-22; before that kits were
+made in the container, and the last such one is
+`n72-retro-kit.container-2026-11.tar.gz`). Unpack kits with
+`tar xzf KIT -C /root`. Never make a kit with the Mac's own tar, and never
+let one contain `./` or `./root/`. Unpacked as
 root at `/`, such entries give `/` and `/root` the archive's owner and
 modes. On 2026-11-14 a Mac-made kit (uid 501) did exactly that, and
 Dropbear refused every key until `/root` was root-owned again.
@@ -455,8 +466,9 @@ Dropbear refused every key until `/root` was root-owned again.
 
 `retrobench` (`tools/retrobench.c`) runs a core alone, with video
 reported enabled so it renders every frame; picture and sound go nowhere.
-`tools/variants.sh` (clang) and `tools/variants-gcc.sh` (Alpine armhf
-gcc 15.2 in a chroot under qemu, `-mtune=arm1176jzf-s`) build variants
+`tools/variants.sh` (cross gcc by default, `N72_CC=clang` for clang) and
+`tools/variants-gcc.sh` (the cross gcc; built in a chroot under qemu with
+Alpine's armhf gcc 15.2 until 2026-11-22) build variants
 that differ only in flags; `build.sh vkit` packs them, and
 `variantbench.sh` runs them (1,200 frames after 300 of warm-up; CPU ms per
 frame):

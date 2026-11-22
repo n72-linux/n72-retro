@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Cross-build RetroArch and libretro cores for the iPod touch 2G (Alpine
 # armhf: ARMv6 ARM1176, VFPv2, hard float, musl) on the Mac, with the cross
 # gcc of n72-alpine/toolchain and the sysroot alpine-work/sysroot-armhf:
@@ -24,10 +25,9 @@
 #
 # Release recipe (README "Core build tuning"): fceumm and snes9x2005 are
 # -O3 + PGO, snes9x2002 -O3 + LTO + PGO, where the profile is what makes -O3
-# pay. A gcc profile only fits the gcc release that wrote it: pgo/ is gcc
-# 15.2's (the container's compiler until 2026-11-22), and gcc 16 needs new
-# ones in pgo-gcc16/ (tools/variants-gcc.sh pgo-gen, tools/pgotrain.sh).
-# Without a profile for this compiler those cores are built -O2, the norm.
+# pay. A gcc profile only fits the gcc release that wrote it: `pgo/` holds
+# older gcc 15.2 profiles, and gcc 16 needs new ones in `pgo-gcc16/`
+# (tools/variants-gcc.sh pgo-gen, tools/pgotrain.sh). Without a profile for
 set -e
 NR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$NR/.." && pwd)
@@ -342,10 +342,7 @@ for s in $STEPS; do
 		# give / and /root this archive's owner and modes (a Mac-made one
 		# chowned /root to uid 501 once, and dropbear then refused all keys).
 		# roottar.py writes every entry as 0:0 and refuses such names.
-		# N72_KIT: the kit's file. n72-retro-kit.mac.tar.gz until the user
-		# has confirmed kits made on the Mac (the rule was: container-made
-		# only); n72-retro-kit.tar.gz stays the last container-made one.
-		KIT=${N72_KIT:-$OUT/n72-retro-kit.mac.tar.gz}
+		KIT=${N72_KIT:-$OUT/n72-retro-kit.tar.gz}
 		python3 -I "$TC/roottar.py" "$KIT" "$B/kit/root" retro
 		ls -l "$KIT" ;;
 	*) echo "unknown step $s"; exit 1 ;;
