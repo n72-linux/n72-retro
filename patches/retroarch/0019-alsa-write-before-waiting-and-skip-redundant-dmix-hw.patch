@@ -1,0 +1,101 @@
+From 98e7dcbdd3545846a1feef2016866bd1faa2efaa Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Thu, 26 Nov 2026 00:12:13 +0530
+Subject: [PATCH] alsa: write before waiting and skip redundant dmix hwsync
+
+---
+ audio/drivers/alsa.c | 53 ++++++++++++++++++++++++++++----------------
+ 1 file changed, 34 insertions(+), 19 deletions(-)
+
+diff --git a/audio/drivers/alsa.c b/audio/drivers/alsa.c
+index a4c066d..614c90f 100644
+--- a/audio/drivers/alsa.c
++++ b/audio/drivers/alsa.c
+@@ -403,42 +403,53 @@ static ssize_t alsa_write(void *data, const void *buf_, size_t len)
+    }
+    else
+    {
+-      bool eagain_retry         = true;
++      unsigned waits            = 0;   /* since the last frames written */
++      bool recovered            = false;
+ 
+       while (size)
+       {
+-         snd_pcm_sframes_t frames;
+-         int rc = snd_pcm_wait(alsa->pcm, -1);
+-
+-         if (rc == -EPIPE || rc == -ESTRPIPE || rc == -EINTR)
+-         {
+-            if (snd_pcm_recover(alsa->pcm, rc, 1) < 0)
+-               return -1;
+-            continue;
+-         }
+-
+-         frames = snd_pcm_writei(alsa->pcm, buf, size);
++         /* Write what fits (the PCM is non-blocking); wait only when
++          * nothing does. */
++         snd_pcm_sframes_t frames = snd_pcm_writei(alsa->pcm, buf, size);
+ 
+          if (frames == -EPIPE || frames == -EINTR || frames == -ESTRPIPE)
+          {
+             if (snd_pcm_recover(alsa->pcm, frames, 1) < 0)
+                return -1;
+ 
+-            break;
++            /* An underrun used to be seen by the wait ahead of the write,
++             * and the write then went through: try once more. A second
++             * failure in a row ends the write, as a failed write did. */
++            if (recovered)
++               break;
++            recovered = true;
++            continue;
+          }
+-         else if (frames == -EAGAIN)
++         else if (frames == -EAGAIN || frames == 0)
+          {
+-            /* Definitely not supposed to happen. */
+-            if (eagain_retry)
++            int rc;
++
++            /* Room twice announced, and still nothing fits:
++             * definitely not supposed to happen (as before). */
++            if (waits >= 2)
++               break;
++
++            rc = snd_pcm_wait(alsa->pcm, -1);
++
++            if (rc == -EPIPE || rc == -ESTRPIPE || rc == -EINTR)
+             {
+-               eagain_retry = false;
++               if (snd_pcm_recover(alsa->pcm, rc, 1) < 0)
++                  return -1;
+                continue;
+             }
+-            break;
++            waits++;
++            continue;
+          }
+          else if (frames < 0)
+             return -1;
+ 
++         waits     = 0;
++         recovered = false;
+          _len += frames;
+          buf  += (frames << 1) * frames_size;
+          size -= frames;
+@@ -498,7 +509,11 @@ static void alsa_free(void *data)
+ static size_t alsa_write_avail(void *data)
+ {
+    alsa_t *alsa            = (alsa_t*)data;
+-   snd_pcm_sframes_t avail = snd_pcm_avail(alsa->pcm);
++   /* dmix syncs with its slave in avail_update: snd_pcm_avail's hwsync
++    * before it would be a second sync (an ioctl each, on ARM) */
++   snd_pcm_sframes_t avail = snd_pcm_type(alsa->pcm) == SND_PCM_TYPE_DMIX
++      ? snd_pcm_avail_update(alsa->pcm)
++      : snd_pcm_avail(alsa->pcm);
+ 
+    if (avail < 0)
+       return alsa->stream_info.buffer_size;
+-- 
+2.54.0 (Apple Git-157)
+

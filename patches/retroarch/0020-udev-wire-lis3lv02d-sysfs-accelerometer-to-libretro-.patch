@@ -1,0 +1,186 @@
+From 387856011bea7f37ed43e6dadb6be8751aab5dd9 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Thu, 26 Nov 2026 00:12:44 +0530
+Subject: [PATCH] udev: wire lis3lv02d sysfs accelerometer to libretro sensor
+ API
+
+---
+ input/drivers/udev_input.c | 119 ++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 118 insertions(+), 1 deletion(-)
+
+diff --git a/input/drivers/udev_input.c b/input/drivers/udev_input.c
+index ee1f4e9..a31e08b 100644
+--- a/input/drivers/udev_input.c
++++ b/input/drivers/udev_input.c
+@@ -29,7 +29,9 @@
+ #endif
+ 
+ #include <stdint.h>
++#include <stdio.h>
+ #include <string.h>
++#include <time.h>
+ 
+ #include <fcntl.h>
+ #include <unistd.h>
+@@ -595,6 +597,11 @@ typedef struct udev_input
+ #endif
+ 
+    linux_illuminance_sensor_t *illuminance_sensor;
++   int accel_fd;
++   bool accel_enabled;
++   float accel[3];
++   uint64_t accel_last_us;
++   uint64_t accel_min_us;
+ } udev_input_t;
+ 
+ #ifdef UDEV_XKB_HANDLING
+@@ -4252,9 +4259,72 @@ static void udev_input_free(void *data)
+ 
+    linux_close_illuminance_sensor(udev->illuminance_sensor);
+ 
++   if (udev->accel_fd >= 0)
++   {
++      close(udev->accel_fd);
++      udev->accel_fd = -1;
++   }
++
+    free(udev);
+ }
+ 
++static void udev_read_accel(udev_input_t *udev)
++{
++   struct timespec ts;
++   uint64_t now_us;
++   char buf[64];
++   ssize_t n;
++   int lx, ly, lz;
++   float ax, ay, az;
++   const float s = 9.80665f / 1000.0f;
++   settings_t *settings;
++
++   if (!udev->accel_enabled || udev->accel_fd < 0)
++      return;
++
++   clock_gettime(CLOCK_MONOTONIC, &ts);
++   now_us = (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)ts.tv_nsec / 1000ULL;
++   if (udev->accel_last_us && (now_us - udev->accel_last_us) < udev->accel_min_us)
++      return;
++
++   n = pread(udev->accel_fd, buf, sizeof(buf) - 1, 0);
++   if (n <= 0)
++      return;
++   buf[n] = '\0';
++   if (sscanf(buf, "(%d,%d,%d)", &lx, &ly, &lz) != 3)
++      return;
++
++   udev->accel_last_us = now_us;
++   settings = config_get_ptr();
++   switch (settings ? settings->uints.screen_orientation : ORIENTATION_NORMAL)
++   {
++      case ORIENTATION_VERTICAL:        /* 90 deg */
++         ax = -ly * s;
++         ay =  lx * s;
++         az = -lz * s;
++         break;
++      case ORIENTATION_FLIPPED:         /* 180 deg */
++         ax =  lx * s;
++         ay =  ly * s;
++         az = -lz * s;
++         break;
++      case ORIENTATION_FLIPPED_ROTATED: /* 270 deg */
++         ax =  ly * s;
++         ay = -lx * s;
++         az = -lz * s;
++         break;
++      case ORIENTATION_NORMAL:
++      default:
++         ax = -lx * s;
++         ay = -ly * s;
++         az = -lz * s;
++         break;
++   }
++   udev->accel[0] = ax;
++   udev->accel[1] = ay;
++   udev->accel[2] = az;
++}
++
+ static bool udev_set_sensor_state(void *data, unsigned port, enum retro_sensor_action action, unsigned rate)
+ {
+    udev_input_t *udev = (udev_input_t*)data;
+@@ -4268,11 +4338,40 @@ static bool udev_set_sensor_state(void *data, unsigned port, enum retro_sensor_a
+          /* If already disabled, then do nothing */
+          linux_close_illuminance_sensor(udev->illuminance_sensor); /* noop if NULL */
+          udev->illuminance_sensor = NULL;
++         /* fallthrough */
+       case RETRO_SENSOR_GYROSCOPE_DISABLE:
+-      case RETRO_SENSOR_ACCELEROMETER_DISABLE:
+          /** Unimplemented sensor actions that probably shouldn't fail */
+          return true;
+ 
++      case RETRO_SENSOR_ACCELEROMETER_DISABLE:
++         udev->accel_enabled = false;
++         if (udev->accel_fd >= 0)
++         {
++            close(udev->accel_fd);
++            udev->accel_fd = -1;
++         }
++         return true;
++
++      case RETRO_SENSOR_ACCELEROMETER_ENABLE:
++         if (udev->accel_fd < 0)
++            udev->accel_fd = open("/sys/devices/platform/lis3lv02d/position", O_RDONLY | O_CLOEXEC);
++         if (udev->accel_fd < 0)
++            return false;
++         if (rate > 0)
++         {
++            uint64_t us = 1000000ULL / rate;
++            if (us < 5000)
++               us = 5000;
++            else if (us > 100000)
++               us = 100000;
++            udev->accel_min_us = us;
++         }
++         else
++            udev->accel_min_us = 10000;
++         udev->accel_enabled = true;
++         udev->accel_last_us = 0;
++         return true;
++
+       case RETRO_SENSOR_ILLUMINANCE_ENABLE:
+          if (udev->illuminance_sensor)
+             /* If we already have a sensor, just set the rate */
+@@ -4297,6 +4396,21 @@ static float udev_get_sensor_input(void *data, unsigned port, unsigned id)
+ 
+    switch (id)
+    {
++      case RETRO_SENSOR_ACCELEROMETER_X:
++         if (!udev->accel_enabled)
++            return 0.0f;
++         udev_read_accel(udev);
++         return udev->accel[0];
++      case RETRO_SENSOR_ACCELEROMETER_Y:
++         if (!udev->accel_enabled)
++            return 0.0f;
++         udev_read_accel(udev);
++         return udev->accel[1];
++      case RETRO_SENSOR_ACCELEROMETER_Z:
++         if (!udev->accel_enabled)
++            return 0.0f;
++         udev_read_accel(udev);
++         return udev->accel[2];
+       case RETRO_SENSOR_ILLUMINANCE:
+          if (udev->illuminance_sensor)
+             return linux_get_illuminance_reading(udev->illuminance_sensor);
+@@ -4372,6 +4486,9 @@ static void *udev_input_init(const char *joypad_driver)
+    if (!udev)
+       return NULL;
+ 
++   udev->accel_fd     = -1;
++   udev->accel_min_us = 10000;
++
+    udev->udev = udev_new();
+    if (!udev->udev)
+       { RARCH_ERR("[udev] Input init: udev_new() failed.\n"); goto error; }
+-- 
+2.54.0 (Apple Git-157)
+

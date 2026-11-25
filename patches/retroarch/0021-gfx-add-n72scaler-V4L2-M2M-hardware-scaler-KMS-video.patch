@@ -1,0 +1,2201 @@
+From 642ce2d9d50c7b8c749bb287231aec85a1979052 Mon Sep 17 00:00:00 2001
+From: Kailash <kailash.sudhakar@gmail.com>
+Date: Thu, 26 Nov 2026 00:16:26 +0530
+Subject: [PATCH] gfx: add n72scaler V4L2 M2M hardware scaler + KMS video
+ driver
+
+---
+ Makefile.common             |    8 +
+ gfx/drivers/n72scaler_gfx.c | 2085 +++++++++++++++++++++++++++++++++++
+ gfx/video_driver.c          |    3 +
+ gfx/video_driver.h          |    1 +
+ qb/config.libs.sh           |   10 +-
+ qb/config.params.sh         |    1 +
+ 6 files changed, 2105 insertions(+), 3 deletions(-)
+ create mode 100644 gfx/drivers/n72scaler_gfx.c
+
+diff --git a/Makefile.common b/Makefile.common
+index bf92eab..b6b1f67 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -1465,6 +1465,14 @@ endif
+    LIBS += $(GBM_LIBS) $(DRM_LIBS)
+ endif
+ 
++ifeq ($(HAVE_N72SCALER), 1)
++   HAVE_AND_WILL_USE_DRM = 1
++   DEFINES += -DHAVE_N72SCALER
++   OBJ += gfx/drivers/n72scaler_gfx.o
++   DEF_FLAGS += $(DRM_CFLAGS)
++   LIBS += $(DRM_LIBS)
++endif
++
+ ifeq ($(HAVE_CACA), 1)
+    DEFINES += -DHAVE_CACA
+    OBJ += gfx/drivers/caca_gfx.o
+diff --git a/gfx/drivers/n72scaler_gfx.c b/gfx/drivers/n72scaler_gfx.c
+new file mode 100644
+index 0000000..d0f6393
+--- /dev/null
++++ b/gfx/drivers/n72scaler_gfx.c
+@@ -0,0 +1,2085 @@
++/*  RetroArch - A frontend for libretro.
++ *  Copyright (C) 2010-2014 - Hans-Kristian Arntzen
++ *  Copyright (C) 2011-2017 - Daniel De Matteis
++ *
++ *  RetroArch is free software: you can redistribute it and/or modify it under the terms
++ *  of the GNU General Public License as published by the Free Software Found-
++ *  ation, either version 3 of the License, or (at your option) any later version.
++ *
++ *  RetroArch is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
++ *  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
++ *  PURPOSE.  See the GNU General Public License for more details.
++ *
++ *  You should have received a copy of the GNU General Public License along with RetroArch.
++ *  If not, see <http://www.gnu.org/licenses/>.
++ */
++
++/* S5L8720 V4L2 M2M hardware scaler + KMS (n72-clcd Layer 0) +
++ * static premultiplied ARGB8888 hardware overlay (n72-clcd-shell Layer 1).
++ */
++
++#include <errno.h>
++#include <fcntl.h>
++#include <math.h>
++#include <poll.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/mman.h>
++#include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <sys/un.h>
++#include <unistd.h>
++
++#include <drm/drm_fourcc.h>
++#include <linux/videodev2.h>
++#include <xf86drm.h>
++#include <xf86drmMode.h>
++
++#include <formats/image.h>
++#include <libretro.h>
++#include <lists/dir_list.h>
++#include <string/stdstring.h>
++
++#ifdef HAVE_CONFIG_H
++#include "../../config.h"
++#endif
++
++#ifdef HAVE_MENU
++#include "../../menu/menu_driver.h"
++#endif
++
++#include "../../configuration.h"
++#include "../../frontend/frontend_driver.h"
++#include "../../retroarch.h"
++#include "../../verbosity.h"
++#include "../common/drm_common.h"
++#include "../video_driver.h"
++
++#define N72S_NUM_FBS      3
++#define N72S_NUM_OUT      2
++#define N72S_ALIGN_UP(v, a) (((v) + (a) - 1) & ~((a) - 1))
++
++#define N72_EXT_OVL_MAGIC 0x4e374f56u
++#define N72_EXT_OVL_PATH  "/run/n72-retro-overlay.bin"
++#define N72_EXT_OVL_TMP   "/run/n72-retro-overlay.bin.tmp"
++#define N72_EXT_OVL_SOCK  "/run/n72-retro-overlay.sock"
++
++struct n72_ext_ovl_hdr
++{
++   uint32_t magic;
++   uint32_t gen;
++   uint32_t width;
++   uint32_t height;
++   uint32_t stride;
++   uint32_t rot;
++   uint32_t enabled;
++   uint32_t reserved;
++};
++
++struct n72s_fb
++{
++   uint32_t fb_id;
++   uint32_t handle;
++   uint32_t pitch;
++   size_t size;
++   uint8_t *map;
++   int dmabuf_fd;
++   uint32_t cleared_gen;
++};
++
++struct n72s_out_buf
++{
++   uint8_t *map;
++   size_t length;
++   uint32_t offset;
++};
++
++#ifdef HAVE_OVERLAY
++struct n72s_ovl_item
++{
++   uint32_t *pixels;
++   unsigned width;
++   unsigned height;
++   bool supports_rgba;
++   float tex_x, tex_y, tex_w, tex_h;
++   float vtx_x, vtx_y, vtx_w, vtx_h;
++   float alpha;
++};
++#endif
++
++typedef struct n72s_video
++{
++   /* KMS Layer 0 */
++   int drm_fd;
++   struct n72s_fb fbs[N72S_NUM_FBS];
++   unsigned fb_w, fb_h;
++   unsigned rot_deg;
++   int front_fb;
++   int pending_fb;
++   bool waiting_for_flip;
++   bool nonblock;
++
++   /* V4L2 M2M scaler */
++   int sc_fd;
++   bool out_streaming;
++   bool cap_streaming;
++   bool out_requested;
++   bool cap_requested;
++   uint32_t out_fourcc;
++   unsigned out_alloc_w, out_alloc_h;
++   unsigned out_bpl;
++   size_t out_sizeimage;
++   unsigned crop_w, crop_h;
++   struct n72s_out_buf out_bufs[N72S_NUM_OUT];
++   unsigned out_next;
++
++   int comp_x, comp_y;
++   unsigned comp_w, comp_h;
++   uint32_t compose_gen;
++   bool smooth;
++   bool rgb32;
++
++   /* Zero-copy software framebuffer handoff */
++   int swfb_idx;
++   uint8_t *swfb_ptr;
++
++   /* Viewport */
++   struct video_viewport vp;
++   bool vp_dirty;
++
++   /* RGUI menu staging buffer */
++   uint8_t *menu_buf;
++   size_t menu_buf_cap;
++   unsigned menu_w, menu_h;
++   bool menu_rgb32;
++   bool menu_enable;
++   bool menu_fullscreen;
++
++#ifdef HAVE_OVERLAY
++   /* Layer 1 hardware overlay state */
++   struct n72s_ovl_item *ovl_items;
++   unsigned ovl_count;
++   bool ovl_enabled;
++   bool ovl_fullscreen;
++   bool ovl_suppressed;
++   bool ovl_dirty;
++   uint32_t ovl_gen;
++   uint32_t *ovl_canvas;
++   int ovl_sock;
++
++   /* Standalone n72-clcd-shell Layer 1 fallback when n72-ui is absent */
++   int shell_fd;
++   drmModeConnector *shell_conn;
++   drmModeEncoder *shell_enc;
++   drmModeCrtc *shell_orig_crtc;
++   drmModeModeInfo shell_mode;
++   uint32_t shell_crtc_id;
++   uint32_t shell_conn_id;
++   struct n72s_fb shell_fb;
++   bool shell_active;
++#endif
++} n72s_video_t;
++
++static int xioctl(int fd, unsigned long req, void *arg)
++{
++   int r;
++   do
++   {
++      r = ioctl(fd, req, arg);
++   } while (r == -1 && errno == EINTR);
++   return r;
++}
++
++static void n72s_flip_handler(int fd, unsigned frame,
++      unsigned sec, unsigned usec, void *data)
++{
++   bool *waiting = (bool*)data;
++   if (waiting)
++      *waiting = false;
++   (void)fd;
++   (void)frame;
++   (void)sec;
++   (void)usec;
++}
++
++static bool n72s_create_dumb_fb(int drm_fd, unsigned w, unsigned h,
++      uint32_t fourcc, struct n72s_fb *fb)
++{
++   struct drm_mode_create_dumb creq = {0};
++   struct drm_mode_map_dumb mreq    = {0};
++   struct drm_mode_destroy_dumb dreq = {0};
++   uint32_t handles[4] = {0};
++   uint32_t pitches[4] = {0};
++   uint32_t offsets[4] = {0};
++
++   memset(fb, 0, sizeof(*fb));
++   fb->dmabuf_fd = -1;
++
++   creq.width  = w;
++   creq.height = h;
++   creq.bpp    = 32;
++   if (drmIoctl(drm_fd, DRM_IOCTL_MODE_CREATE_DUMB, &creq) < 0)
++   {
++      RARCH_ERR("[n72scaler] CREATE_DUMB failed: %s\n", strerror(errno));
++      return false;
++   }
++
++   fb->handle = creq.handle;
++   fb->pitch  = creq.pitch;
++   fb->size   = (size_t)creq.size;
++
++   handles[0] = fb->handle;
++   pitches[0] = fb->pitch;
++   if (drmModeAddFB2(drm_fd, w, h, fourcc, handles, pitches, offsets,
++            &fb->fb_id, 0) != 0)
++   {
++      RARCH_ERR("[n72scaler] drmModeAddFB2 failed: %s\n", strerror(errno));
++      goto err_dumb;
++   }
++
++   mreq.handle = fb->handle;
++   if (drmIoctl(drm_fd, DRM_IOCTL_MODE_MAP_DUMB, &mreq) < 0)
++   {
++      RARCH_ERR("[n72scaler] MAP_DUMB failed: %s\n", strerror(errno));
++      goto err_fb;
++   }
++
++   fb->map = (uint8_t*)mmap(NULL, fb->size, PROT_READ | PROT_WRITE,
++         MAP_SHARED, drm_fd, mreq.offset);
++   if (fb->map == MAP_FAILED)
++   {
++      fb->map = NULL;
++      RARCH_ERR("[n72scaler] mmap dumb fb failed: %s\n", strerror(errno));
++      goto err_fb;
++   }
++
++   if (drmPrimeHandleToFD(drm_fd, fb->handle, DRM_RDWR | DRM_CLOEXEC,
++            &fb->dmabuf_fd) < 0)
++   {
++      RARCH_ERR("[n72scaler] drmPrimeHandleToFD failed: %s\n", strerror(errno));
++      goto err_map;
++   }
++
++   memset(fb->map, 0, fb->size);
++   __sync_synchronize();
++   return true;
++
++err_map:
++   munmap(fb->map, fb->size);
++   fb->map = NULL;
++err_fb:
++   drmModeRmFB(drm_fd, fb->fb_id);
++   fb->fb_id = 0;
++err_dumb:
++   dreq.handle = fb->handle;
++   drmIoctl(drm_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
++   fb->handle = 0;
++   return false;
++}
++
++static void n72s_destroy_dumb_fb(int drm_fd, struct n72s_fb *fb)
++{
++   if (fb->dmabuf_fd >= 0)
++   {
++      close(fb->dmabuf_fd);
++      fb->dmabuf_fd = -1;
++   }
++   if (fb->map && fb->size)
++   {
++      munmap(fb->map, fb->size);
++      fb->map = NULL;
++   }
++   if (fb->fb_id && drm_fd >= 0)
++   {
++      drmModeRmFB(drm_fd, fb->fb_id);
++      fb->fb_id = 0;
++   }
++   if (fb->handle && drm_fd >= 0)
++   {
++      struct drm_mode_destroy_dumb dreq = {0};
++      dreq.handle = fb->handle;
++      drmIoctl(drm_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &dreq);
++      fb->handle = 0;
++   }
++}
++
++static bool n72s_kms_init(n72s_video_t *vid)
++{
++   struct string_list *gpus = dir_list_new("/dev/dri", NULL, false, true, false, false);
++   settings_t *settings     = config_get_ptr();
++   const char *want         = getenv("RETROARCH_DRM_DRIVER");
++   enum rotation want_rot;
++   enum rotation applied_rot;
++   unsigned i;
++   int fd = -1;
++
++   if (!want || !*want)
++      want = "n72-clcd";
++   if (gpus)
++      dir_list_sort(gpus, true);
++
++   for (i = 0; gpus && i < gpus->size; i++)
++   {
++      const char *path = gpus->elems[i].data;
++      drmVersionPtr ver;
++      bool match;
++
++      fd = open(path, O_RDWR | O_CLOEXEC);
++      if (fd < 0)
++         continue;
++
++      ver   = drmGetVersion(fd);
++      match = ver && ver->name && string_is_equal(ver->name, want);
++      if (ver)
++         drmFreeVersion(ver);
++      if (!match)
++      {
++         close(fd);
++         fd = -1;
++         continue;
++      }
++
++      if (!drm_get_resources(fd) ||
++          !drm_get_connector(fd, settings ? settings->uints.video_monitor_index : 0) ||
++          !drm_get_encoder(fd))
++      {
++         drm_free();
++         close(fd);
++         fd = -1;
++         continue;
++      }
++
++      drm_setup(fd);
++      g_drm_fd = fd;
++      if (drmSetMaster(g_drm_fd) && !drmIsMaster(g_drm_fd))
++      {
++         drm_restore_crtc();
++         drm_free();
++         close(fd);
++         g_drm_fd = -1;
++         fd = -1;
++         continue;
++      }
++      RARCH_LOG("[n72scaler] %s: DRM driver \"%s\".\n", path, want);
++      break;
++   }
++
++   dir_list_free(gpus);
++   if (fd < 0)
++   {
++      RARCH_ERR("[n72scaler] Couldn't open DRM device for \"%s\".\n", want);
++      return false;
++   }
++
++   vid->drm_fd = fd;
++   if (g_orig_crtc && g_orig_crtc->mode_valid)
++      g_drm_mode = &g_orig_crtc->mode;
++   else
++      g_drm_mode = &g_drm_connector->modes[0];
++
++   g_drm_fds.fd                  = fd;
++   g_drm_fds.events              = POLLIN;
++   g_drm_evctx.version           = DRM_EVENT_CONTEXT_VERSION;
++   g_drm_evctx.page_flip_handler = n72s_flip_handler;
++
++   want_rot = settings ? (enum rotation)settings->uints.screen_orientation
++                       : ORIENTATION_NORMAL;
++   if (want_rot != ORIENTATION_NORMAL)
++      drmModeSetCrtc(g_drm_fd, g_crtc_id, 0, 0, 0, NULL, 0, NULL);
++   applied_rot = drm_set_plane_rotation(g_drm_fd, g_crtc_id, want_rot);
++
++   switch (applied_rot)
++   {
++      case ORIENTATION_VERTICAL:
++         vid->fb_w    = g_drm_mode->vdisplay;
++         vid->fb_h    = g_drm_mode->hdisplay;
++         vid->rot_deg = 90;
++         break;
++      case ORIENTATION_FLIPPED_ROTATED:
++         vid->fb_w    = g_drm_mode->vdisplay;
++         vid->fb_h    = g_drm_mode->hdisplay;
++         vid->rot_deg = 270;
++         break;
++      case ORIENTATION_FLIPPED:
++      case ORIENTATION_NORMAL:
++      default:
++         vid->fb_w    = g_drm_mode->hdisplay;
++         vid->fb_h    = g_drm_mode->vdisplay;
++         vid->rot_deg = 0;
++         break;
++   }
++
++   video_driver_display_type_set(RARCH_DISPLAY_KMS);
++   video_driver_set_size(vid->fb_w, vid->fb_h);
++   video_monitor_set_refresh_rate(drm_calc_refresh_rate(g_drm_mode));
++
++   for (i = 0; i < N72S_NUM_FBS; i++)
++   {
++      if (!n72s_create_dumb_fb(g_drm_fd, vid->fb_w, vid->fb_h,
++               DRM_FORMAT_XRGB8888, &vid->fbs[i]))
++         return false;
++   }
++
++   if (drmModeSetCrtc(g_drm_fd, g_crtc_id, vid->fbs[0].fb_id,
++            0, 0, &g_connector_id, 1, g_drm_mode) != 0)
++   {
++      RARCH_ERR("[n72scaler] Initial drmModeSetCrtc failed: %s\n", strerror(errno));
++      return false;
++   }
++
++   vid->front_fb         = 0;
++   vid->pending_fb       = -1;
++   vid->waiting_for_flip = false;
++   return true;
++}
++
++static bool n72s_kms_wait_flip(n72s_video_t *vid, bool block)
++{
++   int timeout = block ? -1 : 0;
++
++   if (!vid->waiting_for_flip)
++      return false;
++
++   while (vid->waiting_for_flip)
++   {
++      if (!drm_wait_flip(timeout))
++         break;
++   }
++   if (vid->waiting_for_flip)
++      return true;
++
++   if (vid->pending_fb >= 0)
++   {
++      vid->front_fb   = vid->pending_fb;
++      vid->pending_fb = -1;
++   }
++   return false;
++}
++
++static int n72s_pick_back_fb(const n72s_video_t *vid)
++{
++   int i;
++   for (i = 0; i < N72S_NUM_FBS; i++)
++   {
++      if (i != vid->front_fb && i != vid->pending_fb)
++         return i;
++   }
++   return (vid->front_fb + 1) % N72S_NUM_FBS;
++}
++
++static void n72s_kms_present(n72s_video_t *vid, int fb_idx)
++{
++   bool timing = n72t_on();
++   uint64_t t  = 0;
++
++   if (vid->nonblock)
++   {
++      if (n72s_kms_wait_flip(vid, false))
++         return;
++   }
++   else if (vid->waiting_for_flip)
++   {
++      if (timing)
++         t = n72t_now();
++      n72s_kms_wait_flip(vid, true);
++      if (timing)
++         n72t_add(N72T_WAIT1, t);
++   }
++
++   if (drmModePageFlip(g_drm_fd, g_crtc_id, vid->fbs[fb_idx].fb_id,
++            DRM_MODE_PAGE_FLIP_EVENT, &vid->waiting_for_flip) == 0)
++   {
++      vid->pending_fb       = fb_idx;
++      vid->waiting_for_flip = true;
++   }
++   else
++   {
++      RARCH_WARN("[n72scaler] drmModePageFlip failed: %s\n", strerror(errno));
++   }
++}
++
++/* ---------------------------------------------------------------- V4L2 scaler */
++
++static bool n72s_v4l2_set_stream(n72s_video_t *vid, uint32_t type, bool on)
++{
++   bool *flag = (type == V4L2_BUF_TYPE_VIDEO_OUTPUT)
++      ? &vid->out_streaming : &vid->cap_streaming;
++
++   if (*flag == on)
++      return true;
++   if (xioctl(vid->sc_fd, on ? VIDIOC_STREAMON : VIDIOC_STREAMOFF, &type) < 0)
++   {
++      RARCH_ERR("[n72scaler] STREAM%s(%u) failed: %s\n",
++            on ? "ON" : "OFF", type, strerror(errno));
++      return false;
++   }
++   *flag = on;
++   return true;
++}
++
++static bool n72s_v4l2_open(n72s_video_t *vid)
++{
++   int i;
++   for (i = 0; i < 16; i++)
++   {
++      char dev[32];
++      struct v4l2_capability cap;
++      int fd;
++
++      snprintf(dev, sizeof(dev), "/dev/video%d", i);
++      fd = open(dev, O_RDWR | O_CLOEXEC);
++      if (fd < 0)
++         continue;
++
++      memset(&cap, 0, sizeof(cap));
++      if (xioctl(fd, VIDIOC_QUERYCAP, &cap) == 0 &&
++          strcmp((const char*)cap.driver, "s5l8720-scaler") == 0)
++      {
++         vid->sc_fd = fd;
++         RARCH_LOG("[n72scaler] Opened hardware scaler %s.\n", dev);
++         return true;
++      }
++      close(fd);
++   }
++   RARCH_ERR("[n72scaler] Could not find s5l8720-scaler V4L2 device.\n");
++   return false;
++}
++
++static bool n72s_v4l2_set_sharpness(n72s_video_t *vid, bool smooth)
++{
++   struct v4l2_control ctrl;
++   ctrl.id    = V4L2_CID_SHARPNESS;
++   ctrl.value = smooth ? 0 : 1;
++   if (xioctl(vid->sc_fd, VIDIOC_S_CTRL, &ctrl) < 0)
++   {
++      RARCH_WARN("[n72scaler] V4L2_CID_SHARPNESS=%d failed: %s\n",
++            ctrl.value, strerror(errno));
++      return false;
++   }
++   vid->smooth = smooth;
++   return true;
++}
++
++static bool n72s_v4l2_setup_capture(n72s_video_t *vid,
++      int cx, int cy, unsigned cw, unsigned ch)
++{
++   struct v4l2_format fmt;
++   struct v4l2_requestbuffers req;
++   struct v4l2_selection sel;
++
++   if (vid->cap_streaming &&
++       cx == vid->comp_x && cy == vid->comp_y &&
++       cw == vid->comp_w && ch == vid->comp_h)
++      return true;
++
++   if (!n72s_v4l2_set_stream(vid, V4L2_BUF_TYPE_VIDEO_CAPTURE, false))
++      return false;
++
++   if (!vid->cap_requested)
++   {
++      memset(&fmt, 0, sizeof(fmt));
++      fmt.type                = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++      fmt.fmt.pix.width       = vid->fb_w;
++      fmt.fmt.pix.height      = vid->fb_h;
++      fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_XBGR32;
++      fmt.fmt.pix.field       = V4L2_FIELD_NONE;
++      fmt.fmt.pix.bytesperline = vid->fbs[0].pitch;
++      if (xioctl(vid->sc_fd, VIDIOC_S_FMT, &fmt) < 0)
++      {
++         RARCH_ERR("[n72scaler] Capture S_FMT failed: %s\n", strerror(errno));
++         return false;
++      }
++
++      memset(&req, 0, sizeof(req));
++      req.count  = N72S_NUM_FBS;
++      req.type   = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++      req.memory = V4L2_MEMORY_DMABUF;
++      if (xioctl(vid->sc_fd, VIDIOC_REQBUFS, &req) < 0 || req.count < N72S_NUM_FBS)
++      {
++         RARCH_ERR("[n72scaler] Capture REQBUFS(DMABUF) failed: %s\n", strerror(errno));
++         return false;
++      }
++      vid->cap_requested = true;
++   }
++
++   memset(&sel, 0, sizeof(sel));
++   sel.type     = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++   sel.target   = V4L2_SEL_TGT_COMPOSE;
++   sel.r.left   = cx;
++   sel.r.top    = cy;
++   sel.r.width  = cw;
++   sel.r.height = ch;
++   if (xioctl(vid->sc_fd, VIDIOC_S_SELECTION, &sel) < 0)
++   {
++      RARCH_ERR("[n72scaler] Capture COMPOSE (%d,%d %ux%u) failed: %s\n",
++            cx, cy, cw, ch, strerror(errno));
++      return false;
++   }
++
++   vid->comp_x = sel.r.left;
++   vid->comp_y = sel.r.top;
++   vid->comp_w = sel.r.width;
++   vid->comp_h = sel.r.height;
++   vid->compose_gen++;
++
++   return n72s_v4l2_set_stream(vid, V4L2_BUF_TYPE_VIDEO_CAPTURE, true);
++}
++
++static void n72s_v4l2_unmap_output(n72s_video_t *vid)
++{
++   int i;
++   for (i = 0; i < N72S_NUM_OUT; i++)
++   {
++      if (vid->out_bufs[i].map && vid->out_bufs[i].length)
++         munmap(vid->out_bufs[i].map, vid->out_bufs[i].length);
++      vid->out_bufs[i].map    = NULL;
++      vid->out_bufs[i].length = 0;
++   }
++   vid->swfb_idx = -1;
++   vid->swfb_ptr = NULL;
++}
++
++static bool n72s_v4l2_setup_output(n72s_video_t *vid,
++      uint32_t fourcc, unsigned w, unsigned h)
++{
++   struct v4l2_selection sel;
++   bool need_realloc = !vid->out_requested
++      || fourcc != vid->out_fourcc
++      || w > vid->out_alloc_w
++      || h > vid->out_alloc_h;
++
++   if (!need_realloc && vid->out_streaming && w == vid->crop_w && h == vid->crop_h)
++      return true;
++
++   if (!n72s_v4l2_set_stream(vid, V4L2_BUF_TYPE_VIDEO_OUTPUT, false))
++      return false;
++
++   if (need_realloc)
++   {
++      struct v4l2_format fmt;
++      struct v4l2_requestbuffers req;
++      unsigned alloc_w = N72S_ALIGN_UP(w < 256 ? 256 : w, 16);
++      unsigned alloc_h = N72S_ALIGN_UP(h < 256 ? 256 : h, 16);
++      int i;
++
++      n72s_v4l2_unmap_output(vid);
++      if (vid->out_requested)
++      {
++         memset(&req, 0, sizeof(req));
++         req.count  = 0;
++         req.type   = V4L2_BUF_TYPE_VIDEO_OUTPUT;
++         req.memory = V4L2_MEMORY_MMAP;
++         xioctl(vid->sc_fd, VIDIOC_REQBUFS, &req);
++         vid->out_requested = false;
++      }
++
++      memset(&fmt, 0, sizeof(fmt));
++      fmt.type                = V4L2_BUF_TYPE_VIDEO_OUTPUT;
++      fmt.fmt.pix.width       = alloc_w;
++      fmt.fmt.pix.height      = alloc_h;
++      fmt.fmt.pix.pixelformat = fourcc;
++      fmt.fmt.pix.field       = V4L2_FIELD_NONE;
++      if (xioctl(vid->sc_fd, VIDIOC_S_FMT, &fmt) < 0)
++      {
++         RARCH_ERR("[n72scaler] Output S_FMT failed: %s\n", strerror(errno));
++         return false;
++      }
++
++      memset(&req, 0, sizeof(req));
++      req.count  = N72S_NUM_OUT;
++      req.type   = V4L2_BUF_TYPE_VIDEO_OUTPUT;
++      req.memory = V4L2_MEMORY_MMAP;
++      if (xioctl(vid->sc_fd, VIDIOC_REQBUFS, &req) < 0 || req.count < N72S_NUM_OUT)
++      {
++         RARCH_ERR("[n72scaler] Output REQBUFS(MMAP) failed: %s\n", strerror(errno));
++         return false;
++      }
++
++      for (i = 0; i < N72S_NUM_OUT; i++)
++      {
++         struct v4l2_buffer buf;
++         memset(&buf, 0, sizeof(buf));
++         buf.type   = V4L2_BUF_TYPE_VIDEO_OUTPUT;
++         buf.memory = V4L2_MEMORY_MMAP;
++         buf.index  = (uint32_t)i;
++         if (xioctl(vid->sc_fd, VIDIOC_QUERYBUF, &buf) < 0)
++         {
++            RARCH_ERR("[n72scaler] Output QUERYBUF failed: %s\n", strerror(errno));
++            n72s_v4l2_unmap_output(vid);
++            return false;
++         }
++         vid->out_bufs[i].map = (uint8_t*)mmap(NULL, buf.length,
++               PROT_READ | PROT_WRITE, MAP_SHARED, vid->sc_fd, buf.m.offset);
++         if (vid->out_bufs[i].map == MAP_FAILED)
++         {
++            vid->out_bufs[i].map = NULL;
++            RARCH_ERR("[n72scaler] Output mmap failed: %s\n", strerror(errno));
++            n72s_v4l2_unmap_output(vid);
++            return false;
++         }
++         vid->out_bufs[i].length = buf.length;
++         vid->out_bufs[i].offset = buf.m.offset;
++      }
++
++      vid->out_requested = true;
++      vid->out_fourcc    = fourcc;
++      vid->out_alloc_w   = fmt.fmt.pix.width;
++      vid->out_alloc_h   = fmt.fmt.pix.height;
++      vid->out_bpl       = fmt.fmt.pix.bytesperline;
++      vid->out_sizeimage = fmt.fmt.pix.sizeimage;
++      vid->out_next      = 0;
++   }
++
++   memset(&sel, 0, sizeof(sel));
++   sel.type     = V4L2_BUF_TYPE_VIDEO_OUTPUT;
++   sel.target   = V4L2_SEL_TGT_CROP;
++   sel.r.left   = 0;
++   sel.r.top    = 0;
++   sel.r.width  = w;
++   sel.r.height = h;
++   if (xioctl(vid->sc_fd, VIDIOC_S_SELECTION, &sel) < 0)
++   {
++      RARCH_ERR("[n72scaler] Output CROP (%ux%u) failed: %s\n",
++            w, h, strerror(errno));
++      return false;
++   }
++
++   vid->crop_w = sel.r.width;
++   vid->crop_h = sel.r.height;
++   return n72s_v4l2_set_stream(vid, V4L2_BUF_TYPE_VIDEO_OUTPUT, true);
++}
++
++static bool n72s_scale_run(n72s_video_t *vid, unsigned out_idx, int cap_idx)
++{
++   struct v4l2_buffer qout, qcap, dq;
++   struct pollfd pfd;
++
++   if (vid->fbs[cap_idx].cleared_gen != vid->compose_gen)
++   {
++      memset(vid->fbs[cap_idx].map, 0, vid->fbs[cap_idx].size);
++      __sync_synchronize();
++      vid->fbs[cap_idx].cleared_gen = vid->compose_gen;
++   }
++
++   memset(&qout, 0, sizeof(qout));
++   qout.type      = V4L2_BUF_TYPE_VIDEO_OUTPUT;
++   qout.memory    = V4L2_MEMORY_MMAP;
++   qout.index     = out_idx;
++   qout.field     = V4L2_FIELD_NONE;
++   qout.bytesused = vid->out_sizeimage;
++   if (xioctl(vid->sc_fd, VIDIOC_QBUF, &qout) < 0)
++   {
++      RARCH_ERR("[n72scaler] Output QBUF failed: %s\n", strerror(errno));
++      return false;
++   }
++
++   memset(&qcap, 0, sizeof(qcap));
++   qcap.type      = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++   qcap.memory    = V4L2_MEMORY_DMABUF;
++   qcap.index     = (uint32_t)cap_idx;
++   qcap.m.fd      = vid->fbs[cap_idx].dmabuf_fd;
++   qcap.length    = (uint32_t)vid->fbs[cap_idx].size;
++   if (xioctl(vid->sc_fd, VIDIOC_QBUF, &qcap) < 0)
++   {
++      RARCH_ERR("[n72scaler] Capture QBUF failed: %s\n", strerror(errno));
++      return false;
++   }
++
++   pfd.fd      = vid->sc_fd;
++   pfd.events  = POLLIN | POLLOUT;
++   pfd.revents = 0;
++   if (poll(&pfd, 1, 500) <= 0)
++      RARCH_WARN("[n72scaler] Scaler poll timeout/err\n");
++
++   memset(&dq, 0, sizeof(dq));
++   dq.type   = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++   dq.memory = V4L2_MEMORY_DMABUF;
++   if (xioctl(vid->sc_fd, VIDIOC_DQBUF, &dq) < 0)
++   {
++      RARCH_ERR("[n72scaler] Capture DQBUF failed: %s\n", strerror(errno));
++      return false;
++   }
++
++   memset(&dq, 0, sizeof(dq));
++   dq.type   = V4L2_BUF_TYPE_VIDEO_OUTPUT;
++   dq.memory = V4L2_MEMORY_MMAP;
++   if (xioctl(vid->sc_fd, VIDIOC_DQBUF, &dq) < 0)
++   {
++      RARCH_ERR("[n72scaler] Output DQBUF failed: %s\n", strerror(errno));
++      return false;
++   }
++
++   return true;
++}
++
++/* ---------------------------------------------------------- Viewport helpers */
++
++static void n72s_update_viewport(n72s_video_t *vid)
++{
++   video_driver_update_viewport(&vid->vp, false, true);
++   if (vid->vp.x < 0)
++      vid->vp.x = 0;
++   if (vid->vp.y < 0)
++      vid->vp.y = 0;
++   if (vid->vp.width == 0 || (unsigned)vid->vp.x + vid->vp.width > vid->fb_w)
++      vid->vp.width = vid->fb_w - (unsigned)vid->vp.x;
++   if (vid->vp.height == 0 || (unsigned)vid->vp.y + vid->vp.height > vid->fb_h)
++      vid->vp.height = vid->fb_h - (unsigned)vid->vp.y;
++   if (vid->vp.width < 4)
++      vid->vp.width = 4;
++   if (vid->vp.height < 4)
++      vid->vp.height = 4;
++   vid->vp.full_width  = vid->fb_w;
++   vid->vp.full_height = vid->fb_h;
++   vid->vp_dirty       = false;
++#ifdef HAVE_OVERLAY
++   vid->ovl_dirty      = true;
++#endif
++}
++
++/* ----------------------------------------------------- Layer 1 Hardware Overlay */
++
++#ifdef HAVE_OVERLAY
++
++static enum rotation n72s_set_plane_rotation_fd(int fd, uint32_t crtc_id,
++      enum rotation rotation)
++{
++   static const uint64_t bits[] = {
++      DRM_MODE_ROTATE_0, DRM_MODE_ROTATE_90,
++      DRM_MODE_ROTATE_180, DRM_MODE_ROTATE_270
++   };
++   enum rotation applied   = ORIENTATION_NORMAL;
++   drmModePlaneRes *planes = NULL;
++   drmModeRes *res         = NULL;
++   int crtc_index          = -1;
++   unsigned i;
++
++   if (rotation >= ORIENTATION_END)
++      rotation = ORIENTATION_NORMAL;
++   if (drmSetClientCap(fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1))
++      return applied;
++   if (!(res = drmModeGetResources(fd)))
++      return applied;
++   for (i = 0; i < (unsigned)res->count_crtcs; i++)
++   {
++      if (res->crtcs[i] == crtc_id)
++         crtc_index = (int)i;
++   }
++   if (crtc_index < 0 || !(planes = drmModeGetPlaneResources(fd)))
++      goto done;
++
++   for (i = 0; i < planes->count_planes; i++)
++   {
++      drmModePlane *plane = drmModeGetPlane(fd, planes->planes[i]);
++      drmModeObjectProperties *props;
++      uint32_t rot_prop = 0;
++      bool primary      = false;
++      unsigned k;
++
++      if (!plane)
++         continue;
++      if (!(plane->possible_crtcs & (1u << crtc_index)))
++      {
++         drmModeFreePlane(plane);
++         continue;
++      }
++      props = drmModeObjectGetProperties(fd, plane->plane_id,
++            DRM_MODE_OBJECT_PLANE);
++      for (k = 0; props && k < props->count_props; k++)
++      {
++         drmModePropertyRes *p = drmModeGetProperty(fd, props->props[k]);
++         if (!p)
++            continue;
++         if (!strcmp(p->name, "type"))
++            primary = props->prop_values[k] == DRM_PLANE_TYPE_PRIMARY;
++         else if (!strcmp(p->name, "rotation"))
++            rot_prop = p->prop_id;
++         drmModeFreeProperty(p);
++      }
++      if (props)
++         drmModeFreeObjectProperties(props);
++
++      if (primary)
++      {
++         if (rot_prop && !drmModeObjectSetProperty(fd, plane->plane_id,
++                  DRM_MODE_OBJECT_PLANE, rot_prop, bits[rotation]))
++            applied = rotation;
++         drmModeFreePlane(plane);
++         break;
++      }
++      drmModeFreePlane(plane);
++   }
++
++done:
++   if (planes)
++      drmModeFreePlaneResources(planes);
++   if (res)
++      drmModeFreeResources(res);
++   return applied;
++}
++
++static void n72s_shell_close(n72s_video_t *vid)
++{
++   if (vid->shell_fd < 0)
++      return;
++   if (vid->shell_orig_crtc)
++   {
++      drmModeSetCrtc(vid->shell_fd, vid->shell_orig_crtc->crtc_id,
++            vid->shell_orig_crtc->buffer_id,
++            vid->shell_orig_crtc->x, vid->shell_orig_crtc->y,
++            &vid->shell_conn_id, 1, &vid->shell_orig_crtc->mode);
++      drmModeFreeCrtc(vid->shell_orig_crtc);
++      vid->shell_orig_crtc = NULL;
++   }
++   else if (vid->shell_crtc_id)
++   {
++      drmModeSetCrtc(vid->shell_fd, vid->shell_crtc_id, 0, 0, 0, NULL, 0, NULL);
++   }
++   n72s_destroy_dumb_fb(vid->shell_fd, &vid->shell_fb);
++   if (vid->shell_enc)
++   {
++      drmModeFreeEncoder(vid->shell_enc);
++      vid->shell_enc = NULL;
++   }
++   if (vid->shell_conn)
++   {
++      drmModeFreeConnector(vid->shell_conn);
++      vid->shell_conn = NULL;
++   }
++   drmDropMaster(vid->shell_fd);
++   close(vid->shell_fd);
++   vid->shell_fd      = -1;
++   vid->shell_crtc_id = 0;
++   vid->shell_conn_id = 0;
++   vid->shell_active  = false;
++}
++
++static bool n72s_shell_open(n72s_video_t *vid)
++{
++   struct string_list *gpus;
++   settings_t *settings = config_get_ptr();
++   enum rotation want_rot;
++   unsigned i;
++
++   if (vid->shell_fd >= 0)
++      return true;
++
++   gpus = dir_list_new("/dev/dri", NULL, false, true, false, false);
++   if (gpus)
++      dir_list_sort(gpus, true);
++
++   for (i = 0; gpus && i < gpus->size; i++)
++   {
++      const char *path = gpus->elems[i].data;
++      drmModeRes *res  = NULL;
++      drmModeConnector *conn = NULL;
++      drmModeEncoder *enc    = NULL;
++      drmVersionPtr ver;
++      int j, fd;
++      bool match;
++
++      fd = open(path, O_RDWR | O_CLOEXEC);
++      if (fd < 0)
++         continue;
++      ver   = drmGetVersion(fd);
++      match = ver && ver->name && string_is_equal(ver->name, "n72-clcd-shell");
++      if (ver)
++         drmFreeVersion(ver);
++      if (!match)
++      {
++         close(fd);
++         continue;
++      }
++      if (drmSetMaster(fd) && !drmIsMaster(fd))
++      {
++         close(fd);
++         continue;
++      }
++      res = drmModeGetResources(fd);
++      if (!res)
++      {
++         drmDropMaster(fd);
++         close(fd);
++         continue;
++      }
++      for (j = 0; j < res->count_connectors; j++)
++      {
++         conn = drmModeGetConnector(fd, res->connectors[j]);
++         if (conn && conn->connection == DRM_MODE_CONNECTED && conn->count_modes > 0)
++            break;
++         if (conn)
++         {
++            drmModeFreeConnector(conn);
++            conn = NULL;
++         }
++      }
++      if (conn)
++      {
++         for (j = 0; j < res->count_encoders; j++)
++         {
++            enc = drmModeGetEncoder(fd, res->encoders[j]);
++            if (enc && enc->encoder_id == conn->encoder_id)
++               break;
++            if (enc)
++            {
++               drmModeFreeEncoder(enc);
++               enc = NULL;
++            }
++         }
++      }
++      drmModeFreeResources(res);
++      if (!conn || !enc)
++      {
++         if (enc) drmModeFreeEncoder(enc);
++         if (conn) drmModeFreeConnector(conn);
++         drmDropMaster(fd);
++         close(fd);
++         continue;
++      }
++
++      vid->shell_fd        = fd;
++      vid->shell_conn      = conn;
++      vid->shell_enc       = enc;
++      vid->shell_conn_id   = conn->connector_id;
++      vid->shell_crtc_id   = enc->crtc_id;
++      vid->shell_orig_crtc = drmModeGetCrtc(fd, enc->crtc_id);
++      vid->shell_mode      = (vid->shell_orig_crtc && vid->shell_orig_crtc->mode_valid)
++         ? vid->shell_orig_crtc->mode : conn->modes[0];
++
++      want_rot = settings ? (enum rotation)settings->uints.screen_orientation
++                          : ORIENTATION_NORMAL;
++      if (want_rot != ORIENTATION_NORMAL)
++         drmModeSetCrtc(fd, vid->shell_crtc_id, 0, 0, 0, NULL, 0, NULL);
++      n72s_set_plane_rotation_fd(fd, vid->shell_crtc_id, want_rot);
++
++      if (!n72s_create_dumb_fb(fd, vid->fb_w, vid->fb_h,
++               DRM_FORMAT_ARGB8888, &vid->shell_fb))
++      {
++         dir_list_free(gpus);
++         n72s_shell_close(vid);
++         return false;
++      }
++      break;
++   }
++   dir_list_free(gpus);
++   return vid->shell_fd >= 0;
++}
++
++static void n72s_shell_present(n72s_video_t *vid, bool visible)
++{
++   if (!n72s_shell_open(vid))
++      return;
++
++   if (visible && vid->ovl_canvas)
++   {
++      size_t row_bytes = (size_t)vid->fb_w * 4;
++      unsigned y;
++
++      if (vid->shell_fb.pitch == row_bytes)
++         memcpy(vid->shell_fb.map, vid->ovl_canvas, row_bytes * vid->fb_h);
++      else
++      {
++         for (y = 0; y < vid->fb_h; y++)
++            memcpy(vid->shell_fb.map + (size_t)y * vid->shell_fb.pitch,
++                  (const uint8_t*)vid->ovl_canvas + (size_t)y * row_bytes, row_bytes);
++      }
++      __sync_synchronize();
++      drmModeSetCrtc(vid->shell_fd, vid->shell_crtc_id, vid->shell_fb.fb_id,
++            0, 0, &vid->shell_conn_id, 1, &vid->shell_mode);
++      vid->shell_active = true;
++   }
++   else if (vid->shell_active)
++   {
++      drmModeSetCrtc(vid->shell_fd, vid->shell_crtc_id, 0, 0, 0, NULL, 0, NULL);
++      vid->shell_active = false;
++   }
++}
++
++static bool n72s_ovl_notify_ui(n72s_video_t *vid)
++{
++   struct sockaddr_un addr;
++   char b = 1;
++   ssize_t n;
++
++   if (vid->ovl_sock < 0)
++   {
++      vid->ovl_sock = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
++      if (vid->ovl_sock < 0)
++         return false;
++   }
++   memset(&addr, 0, sizeof(addr));
++   addr.sun_family = AF_UNIX;
++   strlcpy(addr.sun_path, N72_EXT_OVL_SOCK, sizeof(addr.sun_path));
++   n = sendto(vid->ovl_sock, &b, 1, MSG_DONTWAIT,
++         (const struct sockaddr*)&addr, sizeof(addr));
++   return n == 1;
++}
++
++static void n72s_ovl_unpack_argb(uint32_t px, bool supports_rgba,
++      float *r, float *g, float *b, float *a)
++{
++   *a = (float)((px >> 24) & 0xffu);
++   if (supports_rgba)
++   {
++      *b = (float)((px >> 16) & 0xffu);
++      *g = (float)((px >>  8) & 0xffu);
++      *r = (float)( px        & 0xffu);
++   }
++   else
++   {
++      *r = (float)((px >> 16) & 0xffu);
++      *g = (float)((px >>  8) & 0xffu);
++      *b = (float)( px        & 0xffu);
++   }
++}
++
++static void n72s_ovl_composite_item(n72s_video_t *vid,
++      const struct n72s_ovl_item *it,
++      float base_x, float base_y, float base_w, float base_h)
++{
++   float fx0, fy0, fx1, fy1, dw, dh;
++   int x0, y0, x1, y1, dx, dy;
++   int sw, sh;
++
++   if (!it->pixels || !it->width || !it->height || it->alpha <= 0.0f)
++      return;
++   dw = it->vtx_w * base_w;
++   dh = it->vtx_h * base_h;
++   if (dw <= 0.0f || dh <= 0.0f)
++      return;
++
++   fx0 = base_x + it->vtx_x * base_w;
++   fy0 = base_y + it->vtx_y * base_h;
++   fx1 = fx0 + dw;
++   fy1 = fy0 + dh;
++
++   x0 = (int)floorf(fx0);
++   y0 = (int)floorf(fy0);
++   x1 = (int)ceilf(fx1);
++   y1 = (int)ceilf(fy1);
++   if (x0 < 0) x0 = 0;
++   if (y0 < 0) y0 = 0;
++   if (x1 > (int)vid->fb_w) x1 = (int)vid->fb_w;
++   if (y1 > (int)vid->fb_h) y1 = (int)vid->fb_h;
++   if (x0 >= x1 || y0 >= y1)
++      return;
++
++   sw = (int)it->width;
++   sh = (int)it->height;
++
++   for (dy = y0; dy < y1; dy++)
++   {
++      float v = (((float)dy + 0.5f) - fy0) / dh;
++      float sy = (it->tex_y + v * it->tex_h) * (float)sh - 0.5f;
++      int iy0, iy1;
++      float wy1, wy0;
++      const uint32_t *row0, *row1;
++      uint32_t *dst_row = vid->ovl_canvas + (size_t)dy * vid->fb_w;
++
++      if (sy < 0.0f) sy = 0.0f;
++      if (sy > (float)(sh - 1)) sy = (float)(sh - 1);
++      iy0 = (int)floorf(sy);
++      iy1 = (iy0 + 1 < sh) ? iy0 + 1 : iy0;
++      wy1 = sy - (float)iy0;
++      wy0 = 1.0f - wy1;
++      row0 = it->pixels + (size_t)iy0 * (size_t)sw;
++      row1 = it->pixels + (size_t)iy1 * (size_t)sw;
++
++      for (dx = x0; dx < x1; dx++)
++      {
++         float u = (((float)dx + 0.5f) - fx0) / dw;
++         float sx = (it->tex_x + u * it->tex_w) * (float)sw - 0.5f;
++         int ix0, ix1;
++         float wx1, wx0, w00, w10, w01, w11;
++         float r00, g00, b00, a00, r10, g10, b10, a10;
++         float r01, g01, b01, a01, r11, g11, b11, a11;
++         float fa, fr, fg, fb;
++         uint32_t sa, sr, sg, sb, dst, da, dr, dg, db, inv_a;
++         uint32_t oa, or_, og, ob;
++
++         if (sx < 0.0f) sx = 0.0f;
++         if (sx > (float)(sw - 1)) sx = (float)(sw - 1);
++         ix0 = (int)floorf(sx);
++         ix1 = (ix0 + 1 < sw) ? ix0 + 1 : ix0;
++         wx1 = sx - (float)ix0;
++         wx0 = 1.0f - wx1;
++
++         w00 = wx0 * wy0;
++         w10 = wx1 * wy0;
++         w01 = wx0 * wy1;
++         w11 = wx1 * wy1;
++
++         n72s_ovl_unpack_argb(row0[ix0], it->supports_rgba, &r00, &g00, &b00, &a00);
++         n72s_ovl_unpack_argb(row0[ix1], it->supports_rgba, &r10, &g10, &b10, &a10);
++         n72s_ovl_unpack_argb(row1[ix0], it->supports_rgba, &r01, &g01, &b01, &a01);
++         n72s_ovl_unpack_argb(row1[ix1], it->supports_rgba, &r11, &g11, &b11, &a11);
++
++         fa = (a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11) * it->alpha;
++         if (fa < 0.5f)
++            continue;
++         fr = r00 * w00 + r10 * w10 + r01 * w01 + r11 * w11;
++         fg = g00 * w00 + g10 * w10 + g01 * w01 + g11 * w11;
++         fb = b00 * w00 + b10 * w10 + b01 * w01 + b11 * w11;
++
++         sa = (uint32_t)(fa + 0.5f);
++         if (sa > 255u) sa = 255u;
++         sr = (uint32_t)(fr * (fa / 255.0f) + 0.5f);
++         sg = (uint32_t)(fg * (fa / 255.0f) + 0.5f);
++         sb = (uint32_t)(fb * (fa / 255.0f) + 0.5f);
++         if (sr > sa) sr = sa;
++         if (sg > sa) sg = sa;
++         if (sb > sa) sb = sa;
++
++         dst   = dst_row[dx];
++         da    = (dst >> 24) & 0xffu;
++         dr    = (dst >> 16) & 0xffu;
++         dg    = (dst >>  8) & 0xffu;
++         db    =  dst        & 0xffu;
++         inv_a = 255u - sa;
++
++         oa  = sa + ((da * inv_a + 127u) / 255u);
++         or_ = sr + ((dr * inv_a + 127u) / 255u);
++         og  = sg + ((dg * inv_a + 127u) / 255u);
++         ob  = sb + ((db * inv_a + 127u) / 255u);
++         if (oa > 255u) oa = 255u;
++         if (or_ > 255u) or_ = 255u;
++         if (og > 255u) og = 255u;
++         if (ob > 255u) ob = 255u;
++         dst_row[dx] = (oa << 24) | (or_ << 16) | (og << 8) | ob;
++      }
++   }
++}
++
++static bool n72s_write_all(int fd, const void *buf, size_t len)
++{
++   const uint8_t *p = (const uint8_t*)buf;
++   size_t off = 0;
++
++   while (off < len)
++   {
++      ssize_t nw = write(fd, p + off, len - off);
++      if (nw <= 0)
++      {
++         if (nw < 0 && errno == EINTR)
++            continue;
++         return false;
++      }
++      off += (size_t)nw;
++   }
++   return true;
++}
++
++static void n72s_overlay_sync(n72s_video_t *vid, bool force_disable)
++{
++   struct n72_ext_ovl_hdr hdr;
++   bool visible = !force_disable && vid->ovl_enabled
++      && !vid->ovl_suppressed && vid->ovl_count > 0;
++   size_t px_bytes = (size_t)vid->fb_w * vid->fb_h * 4;
++   int fd;
++
++   if (!force_disable && !vid->ovl_dirty)
++      return;
++   vid->ovl_dirty = false;
++
++   if (visible)
++   {
++      float bx, by, bw, bh;
++      unsigned i;
++
++      if (!vid->ovl_canvas)
++      {
++         vid->ovl_canvas = (uint32_t*)malloc(px_bytes);
++         if (!vid->ovl_canvas)
++            visible = false;
++      }
++      if (visible)
++      {
++         memset(vid->ovl_canvas, 0, px_bytes);
++         if (vid->ovl_fullscreen)
++         {
++            bx = 0.0f;
++            by = 0.0f;
++            bw = (float)vid->fb_w;
++            bh = (float)vid->fb_h;
++         }
++         else
++         {
++            bx = (float)vid->vp.x;
++            by = (float)vid->vp.y;
++            bw = (float)vid->vp.width;
++            bh = (float)vid->vp.height;
++         }
++         for (i = 0; i < vid->ovl_count; i++)
++            n72s_ovl_composite_item(vid, &vid->ovl_items[i], bx, by, bw, bh);
++      }
++   }
++
++   memset(&hdr, 0, sizeof(hdr));
++   hdr.magic   = N72_EXT_OVL_MAGIC;
++   hdr.gen     = ++vid->ovl_gen;
++   hdr.width   = vid->fb_w;
++   hdr.height  = vid->fb_h;
++   hdr.stride  = vid->fb_w * 4;
++   hdr.rot     = vid->rot_deg;
++   hdr.enabled = visible ? 1u : 0u;
++
++   fd = open(N72_EXT_OVL_TMP, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
++   if (fd >= 0)
++   {
++      bool ok = n72s_write_all(fd, &hdr, sizeof(hdr));
++      if (ok && visible)
++         ok = n72s_write_all(fd, vid->ovl_canvas, px_bytes);
++      close(fd);
++      if (ok)
++         rename(N72_EXT_OVL_TMP, N72_EXT_OVL_PATH);
++      else
++         unlink(N72_EXT_OVL_TMP);
++   }
++
++   if (n72s_ovl_notify_ui(vid))
++   {
++      n72s_shell_close(vid);
++   }
++   else if (!force_disable)
++   {
++      n72s_shell_present(vid, visible);
++   }
++}
++
++static void n72s_overlay_free_items(n72s_video_t *vid)
++{
++   unsigned i;
++   for (i = 0; i < vid->ovl_count; i++)
++      free(vid->ovl_items[i].pixels);
++   free(vid->ovl_items);
++   vid->ovl_items = NULL;
++   vid->ovl_count = 0;
++}
++
++static void n72s_overlay_enable(void *data, bool state)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   if (!vid)
++      return;
++   if (vid->ovl_enabled != state)
++   {
++      vid->ovl_enabled = state;
++      vid->ovl_dirty   = true;
++      n72s_overlay_sync(vid, false);
++   }
++}
++
++static void n72s_overlay_tex_geom(void *data, unsigned image,
++      float x, float y, float w, float h)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   if (!vid || image >= vid->ovl_count)
++      return;
++   vid->ovl_items[image].tex_x = x;
++   vid->ovl_items[image].tex_y = y;
++   vid->ovl_items[image].tex_w = w;
++   vid->ovl_items[image].tex_h = h;
++   vid->ovl_dirty = true;
++}
++
++static void n72s_overlay_vertex_geom(void *data, unsigned image,
++      float x, float y, float w, float h)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   if (!vid || image >= vid->ovl_count)
++      return;
++   /* Top-down coordinates matching KMS scanout; do not flip Y. */
++   vid->ovl_items[image].vtx_x = x;
++   vid->ovl_items[image].vtx_y = y;
++   vid->ovl_items[image].vtx_w = w;
++   vid->ovl_items[image].vtx_h = h;
++   vid->ovl_dirty = true;
++}
++
++static bool n72s_overlay_load(void *data, const void *image_data,
++      unsigned num_images)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   const struct texture_image *images = (const struct texture_image*)image_data;
++   unsigned i;
++
++   if (!vid)
++      return false;
++
++   n72s_overlay_free_items(vid);
++   if (num_images == 0)
++   {
++      vid->ovl_dirty = true;
++      return true;
++   }
++
++   vid->ovl_items = (struct n72s_ovl_item*)calloc(num_images, sizeof(*vid->ovl_items));
++   if (!vid->ovl_items)
++      return false;
++   vid->ovl_count = num_images;
++
++   for (i = 0; i < num_images; i++)
++   {
++      struct n72s_ovl_item *it = &vid->ovl_items[i];
++      size_t bytes;
++
++      it->width         = images[i].width;
++      it->height        = images[i].height;
++      it->supports_rgba = images[i].supports_rgba;
++      it->alpha         = 1.0f;
++      it->tex_w         = 1.0f;
++      it->tex_h         = 1.0f;
++      it->vtx_w         = 1.0f;
++      it->vtx_h         = 1.0f;
++
++      if (images[i].pixels && it->width && it->height)
++      {
++         bytes = (size_t)it->width * it->height * sizeof(uint32_t);
++         it->pixels = (uint32_t*)malloc(bytes);
++         if (!it->pixels)
++         {
++            n72s_overlay_free_items(vid);
++            return false;
++         }
++         memcpy(it->pixels, images[i].pixels, bytes);
++      }
++   }
++
++   vid->ovl_dirty = true;
++   return true;
++}
++
++static void n72s_overlay_full_screen(void *data, bool enable)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   if (!vid)
++      return;
++   if (vid->ovl_fullscreen != enable)
++   {
++      vid->ovl_fullscreen = enable;
++      vid->ovl_dirty      = true;
++   }
++}
++
++static void n72s_overlay_set_alpha(void *data, unsigned image, float mod)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   if (!vid || image >= vid->ovl_count)
++      return;
++   if (vid->ovl_items[image].alpha != mod)
++   {
++      vid->ovl_items[image].alpha = mod;
++      vid->ovl_dirty = true;
++   }
++}
++
++static const video_overlay_interface_t n72s_overlay_interface = {
++   n72s_overlay_enable,
++   n72s_overlay_load,
++   n72s_overlay_tex_geom,
++   n72s_overlay_vertex_geom,
++   n72s_overlay_full_screen,
++   n72s_overlay_set_alpha,
++};
++
++static void n72s_get_overlay_interface(void *data,
++      const video_overlay_interface_t **iface)
++{
++   (void)data;
++   *iface = &n72s_overlay_interface;
++}
++#endif /* HAVE_OVERLAY */
++
++/* ----------------------------------------------------------- video_driver_t */
++
++static void n72s_free(void *data)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   int i;
++
++   if (!vid)
++      return;
++
++#ifdef HAVE_OVERLAY
++   n72s_overlay_sync(vid, true);
++   unlink(N72_EXT_OVL_TMP);
++   unlink(N72_EXT_OVL_PATH);
++   if (vid->ovl_sock >= 0)
++   {
++      close(vid->ovl_sock);
++      vid->ovl_sock = -1;
++   }
++   n72s_shell_close(vid);
++   n72s_overlay_free_items(vid);
++   free(vid->ovl_canvas);
++   vid->ovl_canvas = NULL;
++#endif
++
++   free(vid->menu_buf);
++   vid->menu_buf = NULL;
++
++   if (vid->sc_fd >= 0)
++   {
++      n72s_v4l2_set_stream(vid, V4L2_BUF_TYPE_VIDEO_CAPTURE, false);
++      n72s_v4l2_set_stream(vid, V4L2_BUF_TYPE_VIDEO_OUTPUT, false);
++      n72s_v4l2_unmap_output(vid);
++      close(vid->sc_fd);
++      vid->sc_fd = -1;
++   }
++
++   if (vid->drm_fd >= 0)
++   {
++      n72s_kms_wait_flip(vid, true);
++      drm_restore_crtc();
++      for (i = 0; i < N72S_NUM_FBS; i++)
++         n72s_destroy_dumb_fb(g_drm_fd, &vid->fbs[i]);
++      drm_free();
++      drmDropMaster(g_drm_fd);
++      close(g_drm_fd);
++      g_drm_fd    = -1;
++      vid->drm_fd = -1;
++   }
++
++   free(vid);
++}
++
++static void *n72s_init(const video_info_t *video,
++      input_driver_t **input, void **input_data)
++{
++   settings_t *settings = config_get_ptr();
++   n72s_video_t *vid    = (n72s_video_t*)calloc(1, sizeof(*vid));
++   int i;
++
++   if (!vid)
++      return NULL;
++
++   vid->drm_fd     = -1;
++   vid->sc_fd      = -1;
++   vid->pending_fb = -1;
++   vid->swfb_idx   = -1;
++   vid->rgb32      = video ? video->rgb32 : false;
++#ifdef HAVE_OVERLAY
++   vid->ovl_sock   = -1;
++   vid->shell_fd   = -1;
++#endif
++   for (i = 0; i < N72S_NUM_FBS; i++)
++      vid->fbs[i].dmabuf_fd = -1;
++
++   frontend_driver_install_signal_handler();
++
++   if (!n72s_kms_init(vid))
++      goto error;
++
++   if (!n72s_v4l2_open(vid))
++      goto error;
++
++   n72s_v4l2_set_sharpness(vid, video ? video->smooth : true);
++   n72s_update_viewport(vid);
++
++   if (input && input_data)
++   {
++      void *udev = input_driver_init_wrap(&input_udev,
++            settings ? settings->arrays.input_joypad_driver : NULL);
++      if (udev)
++      {
++         *input      = &input_udev;
++         *input_data = udev;
++      }
++      else
++      {
++         *input      = NULL;
++         *input_data = NULL;
++      }
++   }
++
++   return vid;
++
++error:
++   n72s_free(vid);
++   return NULL;
++}
++
++static bool n72s_frame(void *data, const void *frame,
++      unsigned width, unsigned height, uint64_t frame_count,
++      unsigned pitch, const char *msg, video_frame_info_t *video_info)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   bool timing       = n72t_on();
++   uint64_t t_frame  = timing ? n72t_now() : 0;
++   bool menu_alive   = false;
++   bool menu_active  = false;
++   const void *src   = frame;
++   unsigned src_w    = width;
++   unsigned src_h    = height;
++   unsigned src_pitch = pitch;
++   uint32_t fourcc   = vid->rgb32
++      ? V4L2_PIX_FMT_XBGR32 : V4L2_PIX_FMT_RGB565;
++   int cx, cy;
++   unsigned cw, ch;
++   unsigned out_idx  = 0;
++   int cap_idx;
++   bool zero_copy = false;
++   bool suppressed;
++   (void)msg;
++
++   if (!vid)
++      return true;
++
++   vid->nonblock = video_info ? video_info->input_driver_nonblock_state : false;
++
++#ifdef HAVE_MENU
++   menu_alive = video_info && (video_info->menu_st_flags & MENU_ST_FLAG_ALIVE);
++   if (menu_alive)
++      menu_driver_frame(true, video_info);
++#endif
++
++   menu_active = (vid->menu_enable || menu_alive)
++      && vid->menu_buf && vid->menu_w >= 4 && vid->menu_h >= 4;
++
++#ifdef HAVE_OVERLAY
++   suppressed = menu_active || (menu_alive && video_info->overlay_behind_menu);
++   if (suppressed != vid->ovl_suppressed)
++   {
++      vid->ovl_suppressed = suppressed;
++      vid->ovl_dirty      = true;
++   }
++#endif
++
++   if (vid->vp_dirty)
++      n72s_update_viewport(vid);
++
++#ifdef HAVE_OVERLAY
++   if (vid->ovl_dirty)
++      n72s_overlay_sync(vid, false);
++#endif
++
++   if (vid->nonblock && vid->waiting_for_flip)
++   {
++      if (n72s_kms_wait_flip(vid, false) && (frame_count % 4 != 0))
++      {
++         vid->swfb_idx = -1;
++         vid->swfb_ptr = NULL;
++         if (t_frame)
++         {
++            n72t_add(N72T_FRAME, t_frame);
++            n72t_frame_end();
++         }
++         return true;
++      }
++   }
++
++   if (menu_active)
++   {
++      src       = vid->menu_buf;
++      src_w     = vid->menu_w;
++      src_h     = vid->menu_h;
++      fourcc    = vid->menu_rgb32 ? V4L2_PIX_FMT_XBGR32 : V4L2_PIX_FMT_RGB565;
++      src_pitch = src_w * (vid->menu_rgb32 ? 4u : 2u);
++      if (vid->menu_fullscreen)
++      {
++         cx = 0;
++         cy = 0;
++         cw = vid->fb_w;
++         ch = vid->fb_h;
++      }
++      else
++      {
++         cx = vid->vp.x;
++         cy = vid->vp.y;
++         cw = vid->vp.width;
++         ch = vid->vp.height;
++      }
++   }
++   else
++   {
++      cx = vid->vp.x;
++      cy = vid->vp.y;
++      cw = vid->vp.width;
++      ch = vid->vp.height;
++   }
++
++   if (!src || src_w < 4 || src_h < 4)
++   {
++      vid->swfb_idx = -1;
++      vid->swfb_ptr = NULL;
++      if (t_frame)
++      {
++         n72t_add(N72T_FRAME, t_frame);
++         n72t_frame_end();
++      }
++      return true;
++   }
++
++   if (!menu_active && src == vid->swfb_ptr && vid->swfb_idx >= 0 &&
++       fourcc == vid->out_fourcc && src_pitch == vid->out_bpl &&
++       src_w <= vid->out_alloc_w && src_h <= vid->out_alloc_h)
++   {
++      zero_copy = true;
++      out_idx   = (unsigned)vid->swfb_idx;
++   }
++   vid->swfb_idx = -1;
++   vid->swfb_ptr = NULL;
++
++   if (!n72s_v4l2_setup_capture(vid, cx, cy, cw, ch))
++      return false;
++
++   if (!n72s_v4l2_setup_output(vid, fourcc, src_w, src_h))
++      return false;
++
++   if (!zero_copy)
++   {
++      uint64_t t_up  = timing ? n72t_now() : 0;
++      unsigned bpp   = (fourcc == V4L2_PIX_FMT_XBGR32) ? 4u : 2u;
++      unsigned row_b = src_w * bpp;
++      uint8_t *dst;
++
++      out_idx       = vid->out_next;
++      vid->out_next = (vid->out_next + 1) % N72S_NUM_OUT;
++      dst           = vid->out_bufs[out_idx].map;
++
++      if (src_pitch == vid->out_bpl && row_b <= vid->out_bpl)
++      {
++         memcpy(dst, src, (size_t)src_pitch * src_h);
++      }
++      else
++      {
++         const uint8_t *s = (const uint8_t*)src;
++         unsigned y;
++         if (row_b > vid->out_bpl)
++            row_b = vid->out_bpl;
++         for (y = 0; y < src_h; y++)
++         {
++            memcpy(dst, s, row_b);
++            s   += src_pitch;
++            dst += vid->out_bpl;
++         }
++      }
++      __sync_synchronize();
++      if (t_up)
++         n72t_add(N72T_UPLOAD, t_up);
++   }
++   else
++   {
++      __sync_synchronize();
++   }
++
++   cap_idx = n72s_pick_back_fb(vid);
++
++   {
++      uint64_t t_draw = timing ? n72t_now() : 0;
++      if (!n72s_scale_run(vid, out_idx, cap_idx))
++         return false;
++      if (t_draw)
++         n72t_add(N72T_DRAW, t_draw);
++   }
++
++   n72s_kms_present(vid, cap_idx);
++
++   if (t_frame)
++   {
++      n72t_add(N72T_FRAME, t_frame);
++      n72t_frame_end();
++   }
++   return true;
++}
++
++static void n72s_set_nonblock_state(void *data, bool toggle,
++      bool adaptive_vsync_enabled, unsigned swap_interval)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   (void)adaptive_vsync_enabled;
++   (void)swap_interval;
++   if (vid)
++      vid->nonblock = toggle;
++}
++
++static bool n72s_alive(void *data)
++{
++   (void)data;
++   return !frontend_driver_get_signal_handler_state();
++}
++
++static bool n72s_focus(void *data)
++{
++   (void)data;
++   return true;
++}
++
++static bool n72s_suppress_screensaver(void *data, bool enable)
++{
++   (void)data;
++   (void)enable;
++   return false;
++}
++
++static bool n72s_has_windowed(void *data)
++{
++   (void)data;
++   return false;
++}
++
++static bool n72s_set_shader(void *data,
++      enum rarch_shader_type type, const char *path)
++{
++   (void)data;
++   (void)type;
++   (void)path;
++   return false;
++}
++
++static void n72s_set_viewport(void *data, unsigned width, unsigned height,
++      bool force_full, bool allow_rotate)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   (void)width;
++   (void)height;
++   (void)force_full;
++   (void)allow_rotate;
++   if (vid)
++      vid->vp_dirty = true;
++}
++
++static void n72s_set_rotation(void *data, unsigned rotation)
++{
++   (void)data;
++   (void)rotation;
++   /* Panel rotation is handled in hardware on n72-clcd at init. */
++}
++
++static void n72s_viewport_info(void *data, struct video_viewport *vp)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   if (!vid || !vp)
++      return;
++   if (vid->vp_dirty)
++      n72s_update_viewport(vid);
++   *vp = vid->vp;
++}
++
++static bool n72s_read_viewport(void *data, uint8_t *buffer, bool is_idle)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   const struct n72s_fb *fb;
++   unsigned x, y;
++
++   if (!vid || !buffer)
++      return false;
++
++   if (!is_idle)
++      video_driver_cached_frame();
++
++   fb = &vid->fbs[vid->front_fb];
++   if (!fb->map)
++      return false;
++
++   /* Return bottom-up BGR24 matching task_screenshot.c expectations. */
++   for (y = 0; y < vid->vp.height; y++)
++   {
++      unsigned src_y     = (unsigned)vid->vp.y + (vid->vp.height - 1u - y);
++      const uint8_t *src = fb->map + (size_t)src_y * fb->pitch + (size_t)vid->vp.x * 4u;
++      uint8_t *dst       = buffer + (size_t)y * vid->vp.width * 3u;
++
++      for (x = 0; x < vid->vp.width; x++, src += 4, dst += 3)
++      {
++         dst[0] = src[0]; /* B */
++         dst[1] = src[1]; /* G */
++         dst[2] = src[2]; /* R */
++      }
++   }
++   return true;
++}
++
++/* ----------------------------------------------------- video_poke_interface */
++
++static float n72s_get_refresh_rate(void *data)
++{
++   (void)data;
++   return drm_get_refresh_rate(NULL);
++}
++
++static void n72s_set_filtering(void *data, unsigned index,
++      bool smooth, bool ctx_scaling)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   (void)index;
++   (void)ctx_scaling;
++   if (vid && vid->sc_fd >= 0)
++      n72s_v4l2_set_sharpness(vid, smooth);
++}
++
++static void n72s_set_aspect_ratio(void *data, unsigned aspectratio_index)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   (void)aspectratio_index;
++   if (vid)
++      vid->vp_dirty = true;
++}
++
++static void n72s_apply_state_changes(void *data)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   if (vid)
++      vid->vp_dirty = true;
++}
++
++static void n72s_set_texture_frame(void *data, const void *frame, bool rgb32,
++      unsigned width, unsigned height, float alpha)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   size_t need;
++   (void)alpha;
++
++   if (!vid || !frame || !width || !height)
++      return;
++
++   need = (size_t)width * height * (rgb32 ? 4u : 2u);
++   if (need > vid->menu_buf_cap)
++   {
++      uint8_t *nb = (uint8_t*)realloc(vid->menu_buf, need);
++      if (!nb)
++         return;
++      vid->menu_buf     = nb;
++      vid->menu_buf_cap = need;
++   }
++
++   if (rgb32)
++   {
++      memcpy(vid->menu_buf, frame, need);
++   }
++   else
++   {
++      /* RGUI emits RGBA4444; convert to RGB565 for s5l8720-scaler. */
++      const uint16_t *src = (const uint16_t*)frame;
++      uint16_t *dst       = (uint16_t*)vid->menu_buf;
++      size_t count        = (size_t)width * height;
++      size_t i;
++
++      for (i = 0; i < count; i++)
++      {
++         uint16_t p  = src[i];
++         uint16_t r4 = (p >> 12) & 0xfu;
++         uint16_t g4 = (p >>  8) & 0xfu;
++         uint16_t b4 = (p >>  4) & 0xfu;
++         uint16_t r5 = (uint16_t)((r4 << 1) | (r4 >> 3));
++         uint16_t g6 = (uint16_t)((g4 << 2) | (g4 >> 2));
++         uint16_t b5 = (uint16_t)((b4 << 1) | (b4 >> 3));
++         dst[i]      = (uint16_t)((r5 << 11) | (g6 << 5) | b5);
++      }
++   }
++
++   vid->menu_w     = width;
++   vid->menu_h     = height;
++   vid->menu_rgb32 = rgb32;
++}
++
++static void n72s_texture_enable(void *data, bool enable, bool full_screen)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   if (!vid)
++      return;
++   vid->menu_enable     = enable;
++   vid->menu_fullscreen = full_screen;
++}
++
++static bool n72s_get_current_software_framebuffer(void *data,
++      struct retro_framebuffer *fb)
++{
++   n72s_video_t *vid = (n72s_video_t*)data;
++   uint32_t fourcc;
++   unsigned idx;
++
++   if (!vid || !fb || vid->sc_fd < 0)
++      return false;
++
++   /* V4L2 dma_mmap_coherent is uncached for CPU reads. */
++   if (fb->access_flags & RETRO_MEMORY_ACCESS_READ)
++      return false;
++
++   if (fb->width < 4 || fb->height < 4)
++      return false;
++
++   if (fb->format == RETRO_PIXEL_FORMAT_XRGB8888)
++      fourcc = V4L2_PIX_FMT_XBGR32;
++   else if (fb->format == RETRO_PIXEL_FORMAT_RGB565)
++      fourcc = V4L2_PIX_FMT_RGB565;
++   else
++      return false;
++
++   if (!n72s_v4l2_setup_output(vid, fourcc, fb->width, fb->height))
++      return false;
++
++   idx           = vid->out_next;
++   vid->out_next = (vid->out_next + 1) % N72S_NUM_OUT;
++
++   fb->data         = vid->out_bufs[idx].map;
++   fb->pitch        = vid->out_bpl;
++   fb->memory_flags = 0;
++
++   vid->swfb_idx = (int)idx;
++   vid->swfb_ptr = vid->out_bufs[idx].map;
++   return true;
++}
++
++static const video_poke_interface_t n72s_poke_interface = {
++   NULL, /* get_flags */
++   NULL, /* load_texture */
++   NULL, /* unload_texture */
++   NULL, /* set_video_mode */
++   n72s_get_refresh_rate,
++   n72s_set_filtering,
++   NULL, /* get_video_output_size */
++   NULL, /* get_video_output_prev */
++   NULL, /* get_video_output_next */
++   NULL, /* get_current_framebuffer */
++   NULL, /* get_proc_address */
++   n72s_set_aspect_ratio,
++   n72s_apply_state_changes,
++   n72s_set_texture_frame,
++   n72s_texture_enable,
++   NULL, /* set_osd_msg */
++   NULL, /* show_mouse */
++   NULL, /* grab_mouse_toggle */
++   NULL, /* get_current_shader */
++   n72s_get_current_software_framebuffer,
++   NULL, /* get_hw_render_interface */
++   NULL, /* set_hdr_max_nits */
++   NULL, /* set_hdr_paper_white_nits */
++   NULL, /* set_hdr_contrast */
++   NULL  /* set_hdr_expand_gamut */
++};
++
++static void n72s_get_poke_interface(void *data,
++      const video_poke_interface_t **iface)
++{
++   (void)data;
++   *iface = &n72s_poke_interface;
++}
++
++video_driver_t video_n72scaler = {
++   n72s_init,
++   n72s_frame,
++   n72s_set_nonblock_state,
++   n72s_alive,
++   n72s_focus,
++   n72s_suppress_screensaver,
++   n72s_has_windowed,
++   n72s_set_shader,
++   n72s_free,
++   "n72scaler",
++   n72s_set_viewport,
++   n72s_set_rotation,
++   n72s_viewport_info,
++   n72s_read_viewport,
++   NULL, /* read_frame_raw */
++#ifdef HAVE_OVERLAY
++   n72s_get_overlay_interface,
++#endif
++   n72s_get_poke_interface,
++   NULL, /* wrap_type_to_enum */
++#ifdef HAVE_GFX_WIDGETS
++   NULL  /* gfx_widgets_enabled */
++#endif
++};
+diff --git a/gfx/video_driver.c b/gfx/video_driver.c
+index 7917922..5b428ed 100644
+--- a/gfx/video_driver.c
++++ b/gfx/video_driver.c
+@@ -401,6 +401,9 @@ const video_driver_t *video_drivers[] = {
+ #ifdef HAVE_ODROIDGO2
+    &video_oga,
+ #endif
++#ifdef HAVE_N72SCALER
++   &video_n72scaler,
++#endif
+ #if defined(HAVE_SDL) && !defined(HAVE_SDL_DINGUX)
+    &video_sdl,
+ #endif
+diff --git a/gfx/video_driver.h b/gfx/video_driver.h
+index ca6434c..d1fde59 100644
+--- a/gfx/video_driver.h
++++ b/gfx/video_driver.h
+@@ -1366,6 +1366,7 @@ extern video_driver_t video_fpga;
+ extern video_driver_t video_sixel;
+ extern video_driver_t video_network;
+ extern video_driver_t video_oga;
++extern video_driver_t video_n72scaler;
+ extern video_driver_t video_null;
+ 
+ extern const gfx_ctx_driver_t gfx_ctx_osmesa;
+diff --git a/qb/config.libs.sh b/qb/config.libs.sh
+index cecfda8..37dac28 100644
+--- a/qb/config.libs.sh
++++ b/qb/config.libs.sh
+@@ -512,14 +512,17 @@ if [ "$OS" != 'Win32' ]; then
+    check_lib '' DYNAMIC "$DYLIB" dlopen
+ fi
+ 
+-if [ "$HAVE_KMS" != "no" ]; then
+-   check_val '' GBM -lgbm '' gbm 9.0 '' false
++if [ "$HAVE_KMS" != "no" ] || [ "$HAVE_N72SCALER" != "no" ]; then
++   if [ "$HAVE_KMS" != "no" ]; then
++      check_val '' GBM -lgbm '' gbm 9.0 '' false
++   fi
+    check_val '' DRM -ldrm libdrm libdrm '' '' false
+ fi
+ 
+ check_enabled DRM KMS KMS 'DRM is' true
+ check_enabled GBM KMS KMS 'GBM is' true
+ check_enabled EGL KMS KMS 'EGL is' true
++check_enabled DRM N72SCALER 'N72 scaler' 'DRM is' true
+ 
+ if [ "$HAVE_EGL" = "yes" ]; then
+    if [ "$HAVE_OPENGLES" != "no" ]; then
+@@ -623,7 +626,8 @@ if [ "$HAVE_MENU" != 'no' ]; then
+          HAVE_VULKAN=no
+       else
+          if [ "$HAVE_CACA" != 'yes' ] && [ "$HAVE_SIXEL" != 'yes' ] &&
+-            [ "$HAVE_SDL" != 'yes' ] && [ "$HAVE_SDL2" != 'yes' ]; then
++            [ "$HAVE_SDL" != 'yes' ] && [ "$HAVE_SDL2" != 'yes' ] &&
++            [ "$HAVE_N72SCALER" != 'yes' ]; then
+             add_opt RGUI no
+          fi
+          add_opt MATERIALUI no
+diff --git a/qb/config.params.sh b/qb/config.params.sh
+index 2806db5..3d3b304 100644
+--- a/qb/config.params.sh
++++ b/qb/config.params.sh
+@@ -203,6 +203,7 @@ HAVE_NETWORK_VIDEO=no
+ HAVE_STEAM=no              # Enable Steam build
+ HAVE_MIST=no               # Enable Steam build w/ mist
+ HAVE_ODROIDGO2=no          # ODROID-GO Advance rotation support (requires librga)
++HAVE_N72SCALER=no          # S5L8720 V4L2 M2M scaler + KMS video driver
+ HAVE_LIBSHAKE=no           # libShake haptic feedback support
+ HAVE_CHECK=no              # check support for unit tests
+ HAVE_WIFI=no               # wifi driver support
+-- 
+2.54.0 (Apple Git-157)
+

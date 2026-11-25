@@ -213,6 +213,7 @@ for s in $STEPS; do
 		LDFLAGS="$N72_CF -L$GP/lib" ./configure --prefix=/usr --sysconfdir=/etc \
 			--disable-x11 --disable-wayland --disable-vulkan --disable-opengl \
 			--disable-opengl_core --enable-egl --enable-kms --enable-opengles1 \
+			--enable-n72scaler \
 			--disable-sdl --disable-sdl2 --disable-qt --disable-ffmpeg \
 			--disable-pulse --disable-jack --disable-oss --disable-pipewire \
 			--disable-al --disable-freetype --enable-udev --disable-libusb \
@@ -227,6 +228,7 @@ for s in $STEPS; do
 			--enable-zlib --enable-floathard
 		grep -q '^HAVE_OPENGLES1 = 1' config.mk || { echo "no OpenGL ES 1.1"; exit 1; }
 		grep -q '^HAVE_KMS = 1' config.mk || { echo "no KMS context"; exit 1; }
+		grep -q '^HAVE_N72SCALER = 1' config.mk || { echo "no n72scaler driver"; exit 1; }
 		$MAKE -j$J $N72_ARGS
 		$READELF -d retroarch | grep -q 'libn72gles.so.1' || { echo "retroarch is not linked to libn72gles.so.1"; exit 1; }
 		mkdir -p "$OUT/out/bin" "$OUT/debug"
