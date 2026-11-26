@@ -80,10 +80,10 @@ Steps: `retroarch`, `fceumm`, `gambatte`, `snes9x2005`, `snes9x2002`,
 `quicknes`, `picodrive`, `gpsp`, `pcsx_rearmed`, `mame2003_plus`, `kit`
 (all of them, then `kit`, when none is named). `vkit` packs the build
 variants (see "Core build tuning"). Pinned sources are shallow clones in
-`alpine-work/src/retro`. Each build runs in a copy under
-`n72-retro-build/work`. Results go to `n72-retro-build/out` (stripped) and
-`n72-retro-build/debug` (unstripped). `kit` packs
-`n72-retro-build/n72-retro-kit.tar.gz`, which unpacks into
+`build/alpine/src/retro`. Each build runs in a copy under
+`build/n72-retro/work`. Results go to `build/n72-retro/out` (stripped) and
+`build/n72-retro/debug` (unstripped). `kit` packs
+`build/n72-retro/n72-retro-kit.tar.gz`, which unpacks into
 `/root/retro` on the device.
 
 RetroArch 1.22.2 configuration: the gl1 video driver on OpenGL ES 1.1 over
@@ -95,7 +95,7 @@ the device uses its installed n72-gles.
 ## RetroArch patches (`patches/retroarch`)
 
 The patches are made from the `n72` branch of the worktree
-`alpine-work/src/retro/RetroArch-n72`: `git format-patch v1.22.2..n72`.
+`build/alpine/src/retro/RetroArch-n72`: `git format-patch v1.22.2..n72`.
 
 - 0001 `--enable-opengles1`: gl1 on `GLES/gl.h`, built without
   gl_common or glsym (as vitaGL is), plus an ES 1.1 context from the drm
@@ -304,7 +304,7 @@ frame costs ~24 ms of CPU in total, so 30 fps, not 60. Next on the CPU:
 
 At the user's request the launcher uses RetroArch's own "flat" gamepads
 from libretro/common-overlays (CC-BY-4.0; shallow clone in
-`alpine-work/src/retro/common-overlays`, shipped in the kit as
+`build/alpine/src/retro/common-overlays`, shipped in the kit as
 `overlays/flat` with `COPYING` and `SOURCE`), one layout per system:
 snes9x2005 snes, fceumm nes, gambatte gameboy, gpsp gba, picodrive genesis
 (sms for .sms/.gg/.sg), pcsx_rearmed psx, mame2003-plus arcade. Each has
@@ -489,7 +489,7 @@ slower, probably because the bigger code no longer fits the ARM1176's
 
 PGO: the -O3 gcc build was trained with `pgotrain.sh` (2,400 frames each,
 the same games as the benchmark, so the gains may be flattered). The
-profiles are in `n72-retro-build/pgo`; `variants-gcc.sh pgo-use` builds
+profiles are in `build/n72-retro/pgo`; `variants-gcc.sh pgo-use` builds
 from them:
 
 | variant | snes9x2005 | fceumm |
@@ -565,7 +565,7 @@ and CPU time, to see whether the rest is ALSA (plug, dmix) work or blocking.
 
 ### Frontend CPU (2026-11-18/19)
 
-Investigation (prototypes in `n72-retro-build/fe-investigation`) and a
+Investigation (prototypes in `build/n72-retro/fe-investigation`) and a
 device slot on kernel #61, snes9x2002, Gothicvania:
 
 | Change | Measured on the iPod | Landed |

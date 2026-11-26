@@ -6,7 +6,7 @@ n72prof.py SAMPLES MAPS [BIN=LOCAL ...]: n72prof.so's samples by function.
 SAMPLES is the .bin it wrote, MAPS a copy of /proc/PID/maps taken while the
 program ran. Each sampled pc goes to its mapping's file; BIN=LOCAL gives
 the local (unstripped, same build) copy of a device path, e.g.
-  /root/retro/bin/retroarch=n72-retro-build/debug/retroarch
+  /root/retro/bin/retroarch=build/n72-retro/debug/retroarch
 Without one, the device path is looked for under /sysroot. Symbols come
 from llvm-nm (run in the n72-alpine container). Prints the share of
 samples by file, then the top functions with their callers (lr).

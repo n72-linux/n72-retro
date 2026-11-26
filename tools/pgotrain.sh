@@ -5,14 +5,14 @@
 # retrobench drives each test game with scripted buttons (RETROBENCH_PAD).
 # gcc's profiles land in /root/retro/pgo/<level>/<core>/src/... (the
 # objects' build paths under GCOV_PREFIX; runs add up). Copy the tarball
-# back to n72-retro-build/pgo for variants-gcc.sh pgo-use.
+# back to build/n72-retro/pgo for variants-gcc.sh pgo-use.
 #   pgotrain.sh
 # PGO_CORES (default "fceumm snes9x2005"): the cores to train; a snes9x
 # core gets the SNES scenes. Profiles are counts, so the runs can also be
 # made under qemu on the Mac (the same ARM code, the same counts):
-#   RETROBENCH="qemu-arm -L /sysroot n72-retro-build/retrobench" \
+#   RETROBENCH="qemu-arm -L /sysroot build/n72-retro/retrobench" \
 #   PGO_VARIANTS=DIR PGO_GAMES=retro-games \
-#   PGO_OUT=/work/n72-retro-build/pgo-new PGO_CORES=snes9x2002 sh pgotrain.sh
+#   PGO_OUT=/work/build/n72-retro/pgo-new PGO_CORES=snes9x2002 sh pgotrain.sh
 # (DIR/<variant>/ holding the cores: links to variants/<variant>/out/cores)
 # fceumm: RoboRun is a PAL game (NTSC shows a "wrong region" screen): title,
 # then Up+Start into level 1, standing, then walking and jumping.

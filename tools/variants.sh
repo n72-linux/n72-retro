@@ -3,10 +3,10 @@
 # Build variants of cores for speed comparison (on the Mac; N72_CC=clang
 # for Homebrew clang instead of the cross gcc):
 #   sh n72-retro/tools/variants.sh [CORE...]
-# -> n72-retro-build/variants/<variant>/out/cores/<core>_libretro.so
+# -> build/n72-retro/variants/<variant>/out/cores/<core>_libretro.so
 # Each variant changes the build only (flags), never the emulation.
 NR=$(cd "$(dirname "$0")/.." && pwd)
-V=$(cd "$NR/.." && pwd)/n72-retro-build/variants
+V=$(cd "$NR/.." && pwd)/build/n72-retro/variants
 CORES=${*:-"snes9x2005 fceumm"}
 O3='s/-O2\([[:space:]]\|$\)/-O3\1/g'
 NB='s/-fno-builtin//g'

@@ -7,7 +7,7 @@
  * (-3 dBFS), and MUSIC (s16 stereo raw at 32040 Hz, argv[1], if given).
  * Built with the resampler's source included, to reach its tables.
  */
-#include "../../alpine-work/src/retro/RetroArch-n72/libretro-common/audio/resampler/drivers/sinc_resampler.c"
+#include "../../build/alpine/src/retro/RetroArch-n72/libretro-common/audio/resampler/drivers/sinc_resampler.c"
 #include <stdio.h>
 
 #define RIN 32040.0

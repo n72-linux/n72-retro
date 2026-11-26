@@ -3,7 +3,7 @@
 # gcc build variants of cores, for speed comparison and for the profiled
 # release builds. On the Mac, with the cross gcc (n72-alpine/toolchain):
 #   sh n72-retro/tools/variants-gcc.sh [MODE ...]
-# -> n72-retro-build/variants/gcc-o2/..., gcc-o3-builtin/... (out/cores/<core>_libretro.so)
+# -> build/n72-retro/variants/gcc-o2/..., gcc-o3-builtin/... (out/cores/<core>_libretro.so)
 # Each build is build.sh's own (same sources, patches and makefile
 # arguments), with the variant's flags (using the Mac cross gcc; earlier
 # builds used Alpine armhf gcc 15.2 under qemu).
@@ -16,8 +16,8 @@ NR=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=$(cd "$NR/.." && pwd)
 HOST=armv6-alpine-linux-musleabihf
 command -v $HOST-gcc >/dev/null || . "$ROOT/n72-alpine/toolchain/env.sh"
-V=$ROOT/n72-retro-build/variants
-LOGS=$ROOT/n72-retro-build/logs; mkdir -p "$LOGS"
+V=$ROOT/build/n72-retro/variants
+LOGS=$ROOT/build/n72-retro/logs; mkdir -p "$LOGS"
 J=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
 PGO_STORE=${PGO_STORE:-$NR/pgo-gcc$($HOST-gcc -dumpversion | cut -d. -f1)}
 echo "$($HOST-gcc --version | head -1)"
@@ -36,7 +36,7 @@ O3='s/-O2\([[:space:]]\|$\)/-O3\1/g'
 NB='s/-fno-builtin//g'
 # MODE (first argument): variants (default), pgo-gen (instrumented builds;
 # their profiles land under GCOV_PREFIX on the device), pgo-use (rebuild
-# with the profiles in n72-retro-build/pgo/<core>/src/..., which mirror the
+# with the profiles in build/n72-retro/pgo/<core>/src/..., which mirror the
 # build tree)
 case ${1:-variants} in
 variants)
@@ -48,7 +48,7 @@ release)
 	# the release cores where gcc won (README "Core build tuning"): built
 	# here, copied over the clang ones in out/cores and debug/ (run after
 	# build.sh's own core steps, before "kit")
-	O=$ROOT/n72-retro-build
+	O=$ROOT/build/n72-retro
 	rel() {	# variant core sed cflags
 		build $1 $2 "$3" "$4" || exit 1
 		cp $V/$1/out/cores/$2_libretro.so $O/debug/
@@ -97,7 +97,7 @@ lto-gen|lto-use)
 	# then rebuilt with those profiles (lto-use, PGO_DIR = their folder)
 	L="-flto=$J"
 	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
-	P=${PGO_DIR:-$ROOT/n72-retro-build/pgo-lto}
+	P=${PGO_DIR:-$ROOT/build/n72-retro/pgo-lto}
 	for c in ${PGO_CORES:-snes9x2002 snes9x2005 fceumm}; do
 		if [ $1 = lto-gen ]; then
 			build gcc-o2-lto-pgogen $c "" "$L -fprofile-generate -fprofile-update=single"
@@ -108,9 +108,9 @@ lto-gen|lto-use)
 		fi
 	done ;;
 pgo-use)
-	# profiles from pgotrain.sh: n72-retro-build/pgo/{o2,o3}/<core>/
+	# profiles from pgotrain.sh: build/n72-retro/pgo/{o2,o3}/<core>/
 	PU="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
-	P=${PGO_DIR:-$ROOT/n72-retro-build/pgo}
+	P=${PGO_DIR:-$ROOT/build/n72-retro/pgo}
 	for c in ${PGO_CORES:-snes9x2005 fceumm}; do
 		[ -d $P/o2/$c ] && PGO_FROM=$P/o2 build gcc-o2-pgo $c "" "$PU"
 		[ -d $P/o3/$c ] && PGO_FROM=$P/o3 build gcc-o3-builtin-pgo $c "$O3;$NB" "$PU"

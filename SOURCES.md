@@ -2,7 +2,7 @@
 
 RetroArch and every core are built from a commit of their official
 libretro repository on GitHub, pinned in `build.sh` (`pin`). `build.sh STEP`
-fetches it once into `alpine-work/src/retro`. The licences below were read
+fetches it once into `build/alpine/src/retro`. The licences below were read
 from each tree's own licence file at the pinned commit (2026-11-22).
 
 | step | repository | commit (date) | licence (file in the tree) |

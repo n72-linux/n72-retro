@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-gpl-policy-and-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check build script & public GPL core list
+        run: |
+          sh -n build.sh
+          grep -q '^GPL_CORES="retroarch fceumm gambatte quicknes gpsp pcsx_rearmed"' build.sh
+          grep -q 'apk-gpl)' build.sh
+          test -f LICENSE && test -f SOURCES.md

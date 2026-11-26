@@ -2,15 +2,16 @@
 # SPDX-License-Identifier: MIT
 # Cross-build RetroArch and libretro cores for the iPod touch 2G (Alpine
 # armhf: ARMv6 ARM1176, VFPv2, hard float, musl) on the Mac, with the cross
-# gcc of n72-alpine/toolchain and the sysroot alpine-work/sysroot-armhf:
+# gcc of n72-alpine/toolchain and the sysroot build/alpine/sysroot-armhf:
 #   sh n72-retro/build.sh [STEP...]
 #   N72_CC=clang sh n72-retro/build.sh [STEP...]     Homebrew clang + lld instead
 # STEP: retroarch, or a core name (gambatte snes9x2002 quicknes picodrive
 # gpsp pcsx_rearmed mame2003_plus; fceumm/snes9x2005 also kept if asked),
-# or kit (pack the results for the device); default: active cores + kit.
-# Sources are shallow git clones in alpine-work/src/retro (pinned commits
-# below); each build runs in a copy under n72-retro-build/work and only the
-# results land in n72-retro-build/out (stripped) and n72-retro-build/debug
+# kit (all built cores), or kit-gpl / apk-gpl (GPL-compatible cores only);
+# default: active cores + kit.
+# Sources are shallow git clones in build/alpine/src/retro (pinned commits
+# below); each build runs in a copy under build/n72-retro/work and only the
+# results land in build/n72-retro/out (stripped) and build/n72-retro/debug
 # (unstripped, for addr2line).
 #
 # Variables (tools/variants*.sh use them for the build variants):
@@ -18,7 +19,7 @@
 #   N72_SED    a sed script applied to the core's makefiles after patching
 #   N72_CF     more flags, for compiling and linking (-flto, -fprofile-...)
 #   N72_ARGS   more make variables
-#   N72_OUT    where out/ and debug/ go                     (n72-retro-build)
+#   N72_OUT    where out/ and debug/ go                     (build/n72-retro)
 #   PGO_FROM   a directory of profiles, PGO_FROM/<core>/src/... mirroring
 #              the build tree: copied next to the objects before the build
 #   N72_PLAIN=1  no release recipe (below), just the flags given
@@ -34,13 +35,14 @@ ROOT=$(cd "$NR/.." && pwd)
 TC=$ROOT/n72-alpine/toolchain
 HOST=armv6-alpine-linux-musleabihf
 command -v $HOST-gcc >/dev/null || . "$TC/env.sh"
-SYSROOT=${N72_SYSROOT:-$ROOT/alpine-work/sysroot-armhf}
-SRC=$ROOT/alpine-work/src/retro
-OUT=${N72_OUT:-$ROOT/n72-retro-build}
-B=${N72_BUILD:-$ROOT/n72-retro-build/work}
+SYSROOT=${N72_SYSROOT:-$ROOT/build/alpine/sysroot-armhf}
+SRC=$ROOT/build/alpine/src/retro
+OUT=${N72_OUT:-$ROOT/build/n72-retro}
+B=${N72_BUILD:-$OUT/work}
 J=${J:-$(sysctl -n hw.ncpu 2>/dev/null || nproc)}
 MAKE=$(command -v gmake || echo make)
 SED=$(command -v gsed || echo sed)	# the variants' scripts use GNU sed's \|
+GPL_CORES="retroarch fceumm gambatte quicknes gpsp pcsx_rearmed"
 STEPS=${*:-"retroarch gambatte snes9x2002 quicknes picodrive gpsp pcsx_rearmed mame2003_plus kit"}
 
 N72_CC=${N72_CC:-gcc}
@@ -374,6 +376,37 @@ for s in $STEPS; do
 		KIT=${N72_KIT:-$OUT/n72-retro-kit.tar.gz}
 		python3 -I "$TC/roottar.py" "$KIT" "$B/kit/root" retro
 		ls -l "$KIT" ;;
+	kit-gpl|apk-gpl)
+		# Publicly distributable staging (GPL/LGPL/CC-BY only; excludes
+		# non-commercial snes9x2002, snes9x2005, picodrive, mame2003_plus)
+		local gpl="$OUT/out-gpl" core
+		rm -rf "$gpl"
+		mkdir -p "$gpl/usr/bin" "$gpl/usr/lib/libretro" "$gpl/usr/share/n72-retro/overlays" "$gpl/usr/share/licenses/n72-retro"
+		[ -x "$OUT/out/bin/retroarch" ] || { echo "missing $OUT/out/bin/retroarch: build retroarch first"; exit 1; }
+		install -m 0755 "$OUT/out/bin/retroarch" "$gpl/usr/bin/retroarch"
+		install -m 0755 "$NR/tools/n72-retro-launch" "$gpl/usr/bin/n72-retro-launch"
+		install -m 0644 "$NR/tools/defaults.cfg" "$gpl/usr/share/n72-retro/defaults.cfg"
+		for core in fceumm gambatte quicknes gpsp pcsx_rearmed; do
+			[ -f "$OUT/out/cores/${core}_libretro.so" ] &&
+				install -m 0755 "$OUT/out/cores/${core}_libretro.so" "$gpl/usr/lib/libretro/"
+		done
+		if [ -d "$SRC/common-overlays/gamepads/flat" ]; then
+			mkdir -p "$gpl/usr/share/n72-retro/overlays/flat"
+			cp -a "$SRC"/common-overlays/gamepads/flat/*.cfg "$SRC/common-overlays/gamepads/flat/img" "$gpl/usr/share/n72-retro/overlays/flat/"
+			install -m 0644 "$SRC/common-overlays/COPYING" "$gpl/usr/share/licenses/n72-retro/COPYING.common-overlays"
+		fi
+		[ -f "$SRC/RetroArch/COPYING" ] && install -m 0644 "$SRC/RetroArch/COPYING" "$gpl/usr/share/licenses/n72-retro/COPYING.RetroArch"
+		ls -la "$gpl/usr/lib/libretro"
+		if [ "$s" = kit-gpl ]; then
+			mkdir -p "$B/kit-gpl/root/retro/bin" "$B/kit-gpl/root/retro/cores" "$B/kit-gpl/root/retro/lib"
+			cp -a "$gpl/usr/bin/." "$B/kit-gpl/root/retro/bin/"
+			cp -a "$gpl/usr/lib/libretro/." "$B/kit-gpl/root/retro/cores/"
+			cp -a "$gpl/usr/share/n72-retro/overlays" "$B/kit-gpl/root/retro/" 2>/dev/null || true
+			cp -a "$gpl/usr/share/licenses/n72-retro" "$B/kit-gpl/root/retro/licenses"
+			cp -a "$SYSROOT"/usr/lib/libudev.so.1* "$B/kit-gpl/root/retro/lib/" 2>/dev/null || true
+			python3 -I "$TC/roottar.py" "$OUT/n72-retro-kit-gpl.tar.gz" "$B/kit-gpl/root" retro
+			ls -l "$OUT/n72-retro-kit-gpl.tar.gz"
+		fi ;;
 	*) echo "unknown step $s"; exit 1 ;;
 	esac
 done
