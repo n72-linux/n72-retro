@@ -19,29 +19,31 @@ from each tree's own licence file at the pinned commit (2026-11-22).
 | mame2003_plus | https://github.com/libretro/mame2003-plus-libretro | b8f3861f76cfa8e326ccd2ae14e5fc715228c1c7 (2026-11-13) | MAME 0.78 licence (`LICENSE.md`): **non-commercial only** |
 | (kit: overlays) | https://github.com/libretro/common-overlays | 8cc97a529fc642ec9e40e2c2f7e7e5c53ea88428 (2026-11-04) as fetched; not pinned in `build.sh` | CC BY 4.0 (`COPYING`) |
 
-What follows from that for the kit (`build.sh kit`): it puts GPL v3
+What follows from that for the full local kit (`build.sh kit`): it puts GPL v3
 RetroArch, the GPL v2 cores, four non-commercial cores and the CC BY
 overlays into one archive and ships only the overlays' `COPYING`. That is
-fine on our own iPod. An archive given to anyone else needs every
-component's licence text and the source offer the GPL asks for, and may
-never be sold; the four non-commercial cores are best left out of it.
+fine for personal use on your own iPod, whereas public distribution uses
+`build.sh kit-gpl` / `build.sh apk-gpl` (which omit the four non-commercial
+cores `snes9x2002`, `snes9x2005`, `picodrive`, `mame2003_plus`, bundle
+`COPYING.RetroArch` + `COPYING.common-overlays`, and feed the public
+`n72-retro` package). Any distributed GPL binary archive must still comply
+with the corresponding source-offer terms and never be sold.
 
 The Snes9x licence (in each source file's header, e.g. `src/ppu.c`) allows
 use, copying, changing and distribution in source and binary form "for
 non-commercial purposes", with the licence and copyright notice kept with
 every copy. Commercial use (charging money for it, or for software derived
 from it) needs the copyright holders' permission. snes9x2005 is under the
-same licence. This port is personal and not sold, so that is fine, but a
-snes9x core may never go into anything sold.
+same licence. A snes9x core may never go into anything sold.
 
-snes9x2002 and quicknes were fetched on 2026-11-17, with the user's OK.
-Both are extra cores beside the defaults: snes9x2005 stays the SNES core
-and fceumm the NES core until the user chooses otherwise.
+In `build.sh`, `snes9x2002` (SNES) and `quicknes` (NES) are the defaults
+(`tools/n72-retro-launch`), while `snes9x2005` and `fceumm` remain opt-in
+steps outside the default `STEPS` list.
 
 ## Licences of this repository
 
 The scripts, tests and documents of this repository are MIT (`LICENSE`).
 Each patch under `patches/` is offered under the licence of the project it
 patches: RetroArch GPL-3.0-or-later, the cores as listed in the table above.
-The built kit combines RetroArch, those cores (four of them non-commercial)
-and the overlays, so it is for personal use and is not distributed.
+Use `kit-gpl` / `apk-gpl` for public/redistributable `n72-retro` packages;
+`kit` includes all cores for personal local use only.

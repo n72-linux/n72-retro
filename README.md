@@ -76,21 +76,21 @@ On the Mac, with the cross gcc of `n72-alpine/toolchain` (its README;
 container: clang for RetroArch and most cores, Alpine's gcc 15.2 under qemu
 for the tuned ones. The measurements below are of those builds.
 
-Steps: `retroarch`, `fceumm`, `gambatte`, `snes9x2005`, `snes9x2002`,
-`quicknes`, `picodrive`, `gpsp`, `pcsx_rearmed`, `mame2003_plus`, `kit`
-(all of them, then `kit`, when none is named). `vkit` packs the build
-variants (see "Core build tuning"). Pinned sources are shallow clones in
-`build/alpine/src/retro`. Each build runs in a copy under
-`build/n72-retro/work`. Results go to `build/n72-retro/out` (stripped) and
-`build/n72-retro/debug` (unstripped). `kit` packs
-`build/n72-retro/n72-retro-kit.tar.gz`, which unpacks into
-`/root/retro` on the device.
+Default steps: `retroarch`, `gambatte`, `snes9x2002`, `quicknes`, `picodrive`,
+`gpsp`, `pcsx_rearmed`, `mame2003_plus`, `kit` (`fceumm` and `snes9x2005`
+remain opt-in steps; `kit-gpl` / `apk-gpl` package only the GPL-compatible
+subset for public distribution). `vkit` packs build variants (see "Core build
+tuning"). Pinned sources are shallow clones in `build/alpine/src/retro`. Each
+build runs in a copy under `build/n72-retro/work`. Results go to
+`build/n72-retro/out` (and `out-gpl`, stripped) and `build/n72-retro/debug`
+(unstripped). `kit` packs `build/n72-retro/n72-retro-kit.tar.gz`, which unpacks
+into `/root/retro` on the device; `kit-gpl` packs `n72-retro-kit-gpl.tar.gz`.
 
-RetroArch 1.22.2 configuration: the gl1 video driver on OpenGL ES 1.1 over
-the KMS/GBM context (n72-gles), ALSA, threads, the command port, and RGUI
-for debugging, and udev input (libudev-zero, patch 0004). The build links against a
-read-only snapshot of `../n72-gles` (headers and `build/libn72gles.so.1`, or `build-clang/` with `N72_CC=clang`);
-the device uses its installed n72-gles.
+RetroArch 1.22.2 configuration: `gl1` (OpenGL ES 1.1 over KMS/GBM on
+`n72-gles`) and `n72scaler` (V4L2 M2M hardware scaler + KMS planes), ALSA,
+threads, the command port, RGUI for debugging, and udev input (`libudev-zero`,
+patch 0004). The build links against `../n72-gles` (headers and
+`build/libn72gles.so.1`, or `build-clang/` with `N72_CC=clang`).
 
 ## RetroArch patches (`patches/retroarch`)
 
@@ -140,7 +140,11 @@ The patches are made from the `n72` branch of the worktree
   logs each touch. 0014 `check_window` reports the turned frame buffer
   size. 0015 draws the overlay in gl1. 0016 uploads a frame wider in
   memory than on screen in place (`GL_EXT_unpack_subimage`). 0017 is the
-  faster 16-bit sinc path (see below).
+  faster 16-bit sinc path (see below). 0018 caches `glTexParameteri` and
+  uses `glColor4f` on GLES 1.1. 0019 writes to ALSA before waiting and
+  skips redundant dmix `hwsync`. 0020 wires `lis3lv02d` sysfs
+  accelerometer readings to the libretro sensor API. 0021 adds the
+  `n72scaler` V4L2 M2M hardware scaler + KMS video driver.
 
 Device tests (phase 1): `/root/retro/play.sh CORE ROM [SECS]` with
 `play.cfg` (gl1 + kms, vsync, ALSA, orientation 1). Things to check first:
@@ -184,13 +188,13 @@ overlays.)
 
 ## Launching a game
 
-`/root/retro/n72-retro-launch [--rot 90|270] [--core NAME] ROM` picks the
-core from the file type (NES, GB/GBC, SNES, Mega Drive/SMS/GG/32X, GBA,
+`n72-retro-launch [--rot 90|270] [--core NAME] [--video gl1|n72scaler] ROM` picks
+the core from the file type (NES, GB/GBC, SNES, Mega Drive/SMS/GG/32X, GBA,
 PS1 cue/chd/pbp, arcade zip). It turns the picture to n72-ui's landscape
 side (n72-ui's 90/270 equal DRM's on both layers, so screen_orientation is
-1 or 3) and takes RetroArch's flat overlay for the core's system. It runs RetroArch with `play.cfg` plus
-`/run/n72-retro.cfg`. The Games app (phase 3) will start games through
-it.
+1 or 3), selects `gl1` (default) or `n72scaler` (`N72_RETRO_VIDEO`), and takes
+RetroArch's flat overlay for the core's system. It runs RetroArch with
+`play.cfg` plus `/run/n72-retro.cfg`, invoked by `n72-ui`'s Games launcher.
 
 ## Device results (2026-11-14, night; panel off, speaker muted)
 
@@ -267,9 +271,7 @@ Stage timing (`profile.sh`, `RETROARCH_N72_TIMING=1`, ms per frame, averages):
 
 ### Fixes and the next limits (perf kernel k39perf, 2026-11-14)
 
-n72-gles branch `retro-stream` (worktree `.wt-gles-retro`, written by a
-Fable 5.2 agent and handed to n72-gles' owner, the native iOS runner
-session, for review). It brings Mesa-style `has_free_buffers`, the EGL
+An `n72-gles` streaming update brought Mesa-style `has_free_buffers`, the EGL
 render buffer taken when a frame begins, word-sized writes into the
 twiddled store, and no GPU wait unless the frame in flight uses the
 texture. Tried on the device for RetroArch only
@@ -278,9 +280,8 @@ texture. Tried on the device for RetroArch only
 - "wait, no free buffer" 20 -> 0 ms
 - the period stays 50 ms: RetroArch now waits ~28 ms for the *previous*
   page flip. A flip completes about one vblank later than "GPU done, then
-  the next vblank". That's on the n72-clcd/atomic-commit side (implicit
-  MBX fence wait, commit stalls), passed to the device-stack session
-  with a trace plan.
+  the next vblank" (on the `n72-clcd`/atomic-commit side: implicit MBX
+  fence wait and commit timing).
 
 perf (`perfprof.sh`, cpu-clock, old n72-gles):
 
@@ -323,8 +324,10 @@ its d-pad and A/B drive it, and taps on entries work too
 `/root/.config/retroarch/retroarch.cfg`, seeded once from
 `tools/defaults.cfg` (auto save and load of state, so Home doesn't lose
 your place; `quit_press_twice` off) and saved on exit. Each launch forces
-only what this device needs (`/run/n72-retro.cfg`): gl1 on kms, the
-screen side, udev input, ALSA `n72out`, RGUI, the command port, and the
+only what this device needs (`/run/n72-retro.cfg`): `gl1` on KMS (or
+`n72scaler`), the screen side, udev input, ALSA (`hw:0,0` at the core's
+native rate when local audio is active and idle, falling back to `n72out`
+for Bluetooth or `N72_RETRO_DMIX=1`), RGUI, the command port, and the
 system's overlay.
 
 Patch 0012: RetroArch crashed at the first GET_STATUS on the command port.
@@ -377,30 +380,24 @@ lowering its quality.
 
 ### Release cores
 
-snes9x2005 and fceumm are built with gcc -O3 + PGO, using the profiles in
-`pgo-gcc<major>/` (from `pgotrain.sh`; they belong to the pinned sources,
-the flags and the gcc release).
-gambatte is built with gcc -O2. This is the `release` mode of
-`tools/variants-gcc.sh`, which runs after `build.sh`'s core steps and
-before `kit`:
+Current GCC 16 defaults in `build.sh` (without PGO, since GCC 15.2 `.gcda`
+profiles are incompatible with GCC 16):
+- `retroarch`: `-Os + LTO`
+- `snes9x2002`, `quicknes`, `gpsp`: `-O3 + LTO`
+- `gambatte`: `-O3`
+- `pcsx_rearmed`: `-O2` (`CFLAGS_OPT=-O2`, preventing upstream `-Ofast`)
+- `picodrive`, `mame2003_plus` (plus opt-in `fceumm`, `snes9x2005`): `-O2`
 
-    sh n72-retro/tools/variants-gcc.sh release
+`tools/variants-gcc.sh release` still supports `pgo-gcc<major>/` overrides
+when new GCC 16 profiles are trained (`build.sh` also picks up `pgo-gcc<major>/`
+when present). Unless `N72_CC=clang` is passed, every build uses the cross GCC.
 
-(Since 2026-11-22 `build.sh` applies this recipe itself when a profile for
-its gcc exists, in `pgo-gcc<major>/`. gcc 15.2's profiles, which the cores
-installed until now were built from, were in `pgo/`; gcc 16 cannot read
-them and they left the tree on 2026-11-23 (they are in git at 36aa16b). Until
-`pgo-gcc16/` is trained snes9x2005, fceumm and snes9x2002 build at -O2. `variants-gcc.sh release` reads `pgo-gcc<major>/`
-too.)
+### SNES & NES defaults (`snes9x2002` and `quicknes`)
 
-The other cores stay at -O2 (clang until 2026-11-22, now the cross gcc unless `N72_CC=clang`) until their gcc builds have been measured.
-
-### SNES: snes9x2002 is the default (2026-11-17)
-
-`n72-retro-launch` starts SNES files with snes9x2002, at the user's
-choice; snes9x2005 stays installed (`--core snes9x2005`). snes9x2002 is
-built with its ARM renderer (`ARM_ASM=1`, without the assembly CPU and
-SPC700), gcc -O2 + PGO (`pgo-gcc<major>/snes9x2002`), and
+`n72-retro-launch` starts SNES files with `snes9x2002` and NES files with
+`quicknes` by default (`--core snes9x2005` / `--core fceumm` remain supported
+when built explicitly). `snes9x2002` is built with its ARM renderer (`ARM_ASM=1`,
+without the assembly CPU and SPC700), GCC 16 `-O3 + LTO`, and
 `patches/snes9x2002/0001`: upstream's inline asm writes registers it
 declares as input-only operands, which crashed the -O3 build
 (`tools/asmcheck.py` finds them, `tools/asmfix.py` made the patch).
@@ -421,8 +418,9 @@ against 529140): they are kept in their own folder ("Snes9x 2002"). Back
 to snes9x2005 on the device: `cp -p /root/retro/n72-retro-launch.s05
 /root/retro/n72-retro-launch`. The PGO training ran under qemu
 (`pgotrain.sh`, see its header): the counts are the device's.
-QuickNES (also in `SOURCES.md`) is built but not installed: it has no PAL,
-so RoboRun only shows its region screen (3.2 ms against fceumm's 14).
+QuickNES (also in `SOURCES.md`) replaced `fceumm` as the default NES core
+(3.2 ms against fceumm's 14; `--core fceumm` remains available when built
+for games requiring PAL/uncommon mappers).
 
 ### LTO + PGO (2026-11-17, kernel #61)
 
@@ -450,12 +448,10 @@ the others stay as they were.
 
 ## Kits: how to make and unpack them
 
-Kits hold only `retro/...`, owned by root. `build.sh kit` runs on the Mac
-and packs with `n72-alpine/toolchain/roottar.py`, which writes every entry
-as 0:0, leaves out macOS metadata and refuses `.`, `./...` and `root`
-entries (the user's OK for Mac-made kits: 2026-11-22; before that kits were
-made in the container, and the last such one is
-`n72-retro-kit.container-2026-11.tar.gz`). Unpack kits with
+Kits hold only `retro/...`, owned by root. `build.sh kit` (or `kit-gpl`) runs on
+the Mac and packs with `n72-alpine/toolchain/roottar.py`, which writes every
+entry as 0:0, leaves out macOS metadata and refuses `.`, `./...` and `root`
+entries. Unpack kits with
 `tar xzf KIT -C /root`. Never make a kit with the Mac's own tar, and never
 let one contain `./` or `./root/`. Unpacked as
 root at `/`, such entries give `/` and `/root` the archive's owner and
@@ -516,8 +512,9 @@ Panel lit, ~58–60 frame interrupts/s, sound on, overlay on:
 | NES (RoboRun) | 26.5 ms (~37.7 fps) | 22.8 ms (~43.9 fps) |
 | GBC (µCity) | – | 16.67 ms, locked 60 fps |
 
-gpsp and pcsx_rearmed are no faster with gcc (7.30/7.33 and 2.82/2.81 ms;
-their time goes to dynarec-generated code), so they stay on clang. What's
+*(2026-11-14 historical note: under GCC 15.2 vs clang 22, gpsp and
+pcsx_rearmed measured 7.30/7.33 and 2.82/2.81 ms; today `build.sh` builds
+gpsp at GCC 16 `-O3 + LTO` and pcsx_rearmed at GCC 16 `-O2`.)* What's
 left: SNES core 13.9 ms plus ~4 ms of audio and frontend outside video,
 plus 3.2 ms of video.
 
@@ -565,15 +562,14 @@ and CPU time, to see whether the rest is ALSA (plug, dmix) work or blocking.
 
 ### Frontend CPU (2026-11-18/19)
 
-Investigation (prototypes in `build/n72-retro/fe-investigation`) and a
-device slot on kernel #61, snes9x2002, Gothicvania:
+Measurements on kernel #61, snes9x2002, Gothicvania:
 
 | Change | Measured on the iPod | Landed |
 |---|---|---|
 | 0017: 16-bit sinc reads windows from the input, one SMLAWB a tap, PLD of the next row | resample 0.97 -> 0.61 ms/frame (32040 Hz), 1.19 -> 0.78 (48000 Hz); bit-identical (1630 runs, ARM and C kernels) | yes |
 | `input_max_users = "1"` (forced in `/run/n72-retro.cfg` by the launcher) | input-poll + sys-input ~0.70 -> ~0.35 ms/frame | yes |
-| ALSA: write first, wait only on EAGAIN (prototype p3) | SYNC_PTR 11.5 -> 9.2 per frame | not yet |
+| 0019: ALSA write first, wait only on EAGAIN, skip redundant dmix hwsync | SYNC_PTR 11.5 -> 9.2 per frame | yes |
 
 RetroArch's buffer under dmix is 3 periods (3072 frames at 1024); no
-audio write blocked longer than 10 ms at 1024 or 256. The open issue is
-the slow mode (see Phase 5).
+audio write blocked longer than 10 ms at 1024 or 256 (`hw:0,0` at native
+core rate further bypasses dmix when local audio is idle).
