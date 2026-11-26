@@ -108,7 +108,7 @@ index 8cbd367..6f61ede 100644
     while (frames)
     {
        while (frames && resamp->time >= phases)
-@@ -996,6 +1027,245 @@ size_t resampler_sinc_process_s16(void *re_, const int16_t *input,
+@@ -996,6 +1027,246 @@ size_t resampler_sinc_process_s16(void *re_, const int16_t *input,
     return out_frames;
  }
  
@@ -188,6 +188,7 @@ index 8cbd367..6f61ede 100644
 +"   .endr\n"
 +"   b       .Lsinc_s16_done\n"
 +"   .endm\n"
++"   .globl  sinc_s16_frame_armv6\n"
 +"   .type   sinc_s16_frame_armv6, %function\n"
 +"sinc_s16_frame_armv6:\n"
 +"   push    {r4, r5, r6, r7, r8, r9, r10, r11, lr}\n"

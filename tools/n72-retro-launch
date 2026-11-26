@@ -34,8 +34,8 @@ rom=$1
 # the core for a file type
 core_of() {
 	case $1 in
-	# (QuickNES is installed too, faster but NTSC only: --core quicknes)
-	nes|fds|unf|unif)        echo fceumm ;;
+	# QuickNES is the default NES core; FCEUmm remains usable via --core fceumm if built
+	nes|fds|unf|unif)        echo quicknes ;;
 	gb|gbc|dmg)              echo gambatte ;;
 	# (snes9x2002 with its ARM renderer: a third faster than snes9x2005
 	# in play, the same frames; snes9x2005 stays: --core snes9x2005)

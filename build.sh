@@ -5,9 +5,9 @@
 # gcc of n72-alpine/toolchain and the sysroot alpine-work/sysroot-armhf:
 #   sh n72-retro/build.sh [STEP...]
 #   N72_CC=clang sh n72-retro/build.sh [STEP...]     Homebrew clang + lld instead
-# STEP: retroarch, or a core name (fceumm gambatte snes9x2005 snes9x2002
-# quicknes picodrive gpsp pcsx_rearmed mame2003_plus), or kit (pack the
-# results for the device); default: all of them, then kit.
+# STEP: retroarch, or a core name (gambatte snes9x2002 quicknes picodrive
+# gpsp pcsx_rearmed mame2003_plus; fceumm/snes9x2005 also kept if asked),
+# or kit (pack the results for the device); default: active cores + kit.
 # Sources are shallow git clones in alpine-work/src/retro (pinned commits
 # below); each build runs in a copy under n72-retro-build/work and only the
 # results land in n72-retro-build/out (stripped) and n72-retro-build/debug
@@ -41,7 +41,7 @@ B=${N72_BUILD:-$ROOT/n72-retro-build/work}
 J=${J:-$(sysctl -n hw.ncpu 2>/dev/null || nproc)}
 MAKE=$(command -v gmake || echo make)
 SED=$(command -v gsed || echo sed)	# the variants' scripts use GNU sed's \|
-STEPS=${*:-"retroarch fceumm gambatte snes9x2005 snes9x2002 quicknes picodrive gpsp pcsx_rearmed mame2003_plus kit"}
+STEPS=${*:-"retroarch gambatte snes9x2002 quicknes picodrive gpsp pcsx_rearmed mame2003_plus kit"}
 
 N72_CC=${N72_CC:-gcc}
 case $N72_CC in
@@ -158,7 +158,7 @@ core_make() {
 O3='s/-O2\([[:space:]]\|$\)/-O3\1/g'
 NB='s/-fno-builtin//g'
 release_recipe() {	# core [lto]
-	[ -n "$N72_PLAIN$N72_SED$N72_CF$PGO_FROM" ] && return 0	# a variant: as given
+	[ -n "$N72_PLAIN$N72_OPT$N72_SED$N72_CF$PGO_FROM" ] && return 0	# a variant: as given
 	[ "$KIND" = gcc ] || return 0
 	P="$NR/pgo-gcc$($CC -dumpversion | cut -d. -f1)"
 	if [ -d "$P/$1/src" ]; then
@@ -167,6 +167,10 @@ release_recipe() {	# core [lto]
 		N72_CF="-fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch"
 		[ "$2" = lto ] && N72_CF="-flto=$J $N72_CF"
 		echo "$1: -O3 + PGO${2:+ + LTO} ($P/$1)"
+	elif [ "$1" = snes9x2002 ]; then
+		N72_SED="$O3;$NB"
+		N72_CF="-flto=$J"
+		echo "$1: -O3 + LTO (non-PGO default)"
 	else
 		echo "$1: no profile for this compiler in $P/$1: built -O2, not the measured -O3 + PGO"
 	fi
@@ -175,7 +179,7 @@ release_recipe() {	# core [lto]
 recipe_done() { [ -n "$RECIPE" ] && unset N72_SED N72_CF PGO_FROM; RECIPE=; return 0; }
 with_recipe() {	# core [lto]: release_recipe, remembering to undo it
 	RECIPE=
-	[ -z "$N72_PLAIN$N72_SED$N72_CF$PGO_FROM" ] && RECIPE=1
+	[ -z "$N72_PLAIN$N72_OPT$N72_SED$N72_CF$PGO_FROM" ] && RECIPE=1
 	release_recipe "$@"
 }
 
@@ -209,8 +213,13 @@ for s in $STEPS; do
 		# the command port, RGUI for debugging. (xdelta off: it would link
 		# liblzma, which configure finds now that the sysroot has it; the
 		# container's sysroot did not, and the device build never had it.)
-		CFLAGS="$OPT $N72_CF -I$GP/include" CXXFLAGS="$OPT $N72_CF -I$GP/include" \
-		LDFLAGS="$N72_CF -L$GP/lib" ./configure --prefix=/usr --sysconfdir=/etc \
+		RA_OPT="$OPT" RA_CF="$N72_CF"
+		if [ -z "$N72_PLAIN$N72_OPT$N72_CF" ] && [ "$KIND" = gcc ]; then
+			RA_OPT="-Os -g"
+			RA_CF="-flto=$J"
+		fi
+		CFLAGS="$RA_OPT $RA_CF -I$GP/include" CXXFLAGS="$RA_OPT $RA_CF -I$GP/include" \
+		LDFLAGS="$RA_CF -L$GP/lib" ./configure --prefix=/usr --sysconfdir=/etc \
 			--disable-x11 --disable-wayland --disable-vulkan --disable-opengl \
 			--disable-opengl_core --enable-egl --enable-kms --enable-opengles1 \
 			--enable-n72scaler \
@@ -244,9 +253,14 @@ for s in $STEPS; do
 		put_core fceumm_libretro.so
 		recipe_done ;;
 	gambatte)
+		RECIPE=
+		if [ -z "$N72_PLAIN$N72_OPT$N72_SED$N72_CF$PGO_FROM" ] && [ "$KIND" = gcc ]; then
+			RECIPE=1; N72_SED="$O3"
+		fi
 		prepare gambatte
 		core_make
-		put_core gambatte_libretro.so ;;
+		put_core gambatte_libretro.so
+		recipe_done ;;
 	snes9x2005)
 		with_recipe snes9x2005
 		prepare snes9x2005
@@ -268,9 +282,14 @@ for s in $STEPS; do
 		put_core snes9x2002_libretro.so
 		recipe_done ;;
 	quicknes)
+		RECIPE=
+		if [ -z "$N72_PLAIN$N72_OPT$N72_SED$N72_CF$PGO_FROM" ] && [ "$KIND" = gcc ]; then
+			RECIPE=1; N72_SED="$O3"; N72_CF="-flto=$J"
+		fi
 		prepare quicknes
 		MK=Makefile core_make
-		put_core quicknes_libretro.so ;;
+		put_core quicknes_libretro.so
+		recipe_done ;;
 	picodrive)
 		prepare picodrive
 		# ARCH=arm picks its ARM defaults: Cyclone 68000 and DRZ80 in
@@ -285,16 +304,24 @@ for s in $STEPS; do
 			CYCLONE_CC="${HOSTCC:-cc}" CYCLONE_CXX="${HOSTCXX:-c++}" $N72_ARGS
 		put_core picodrive_libretro.so ;;
 	gpsp)
+		RECIPE=
+		if [ -z "$N72_PLAIN$N72_OPT$N72_SED$N72_CF$PGO_FROM" ] && [ "$KIND" = gcc ]; then
+			RECIPE=1; N72_CF="-flto=$J"
+		fi
 		prepare gpsp
 		MK=Makefile core_make CPU_ARCH=arm HAVE_DYNAREC=1
-		put_core gpsp_libretro.so ;;
+		put_core gpsp_libretro.so
+		recipe_done ;;
 	pcsx_rearmed)
 		prepare pcsx_rearmed
 		# ari64 ARM dynarec; no NEON on the ARM1176, so the unai GPU.
 		# Its assembly is pre-UAL (ldmeqfd...): GNU as, not clang's.
+		# Pass CFLAGS_OPT explicitly so upstream's CFLAGS_OPT ?= -Ofast does not override OPT.
 		AS_OPT=; [ "$KIND" = clang ] && AS_OPT=-fno-integrated-as
+		PCSX_OPT=-O2
+		for f in $OPT; do case $f in -O*) PCSX_OPT=$f ;; esac; done
 		OPT="$OPT $AS_OPT" core_make ARCH=arm DYNAREC=ari64 HAVE_NEON=0 \
-			BUILTIN_GPU=unai
+			BUILTIN_GPU=unai CFLAGS_OPT="$PCSX_OPT"
 		put_core pcsx_rearmed_libretro.so ;;
 	mame2003_plus)
 		prepare mame2003_plus
