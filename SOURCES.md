@@ -36,8 +36,8 @@ every copy. Commercial use (charging money for it, or for software derived
 from it) needs the copyright holders' permission. snes9x2005 is under the
 same licence. A snes9x core may never go into anything sold.
 
-In `build.sh`, `snes9x2002` (SNES) and `quicknes` (NES) are the defaults
-(`tools/n72-retro-launch`), while `snes9x2005` and `fceumm` remain opt-in
+In `build.sh`, `snes9x2005` (SNES) and `quicknes` (NES) are the defaults
+(`tools/n72-retro-launch`), while `snes9x2002` and `fceumm` remain opt-in
 steps outside the default `STEPS` list.
 
 ## Licences of this repository

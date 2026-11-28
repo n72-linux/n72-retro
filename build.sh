@@ -5,8 +5,8 @@
 # gcc of n72-alpine/toolchain and the sysroot build/alpine/sysroot-armhf:
 #   sh n72-retro/build.sh [STEP...]
 #   N72_CC=clang sh n72-retro/build.sh [STEP...]     Homebrew clang + lld instead
-# STEP: retroarch, or a core name (gambatte snes9x2002 quicknes picodrive
-# gpsp pcsx_rearmed mame2003_plus; fceumm/snes9x2005 also kept if asked),
+# STEP: retroarch, or a core name (gambatte snes9x2005 quicknes picodrive
+# gpsp pcsx_rearmed mame2003_plus; fceumm/snes9x2002 also kept if asked),
 # kit (all built cores), or kit-gpl / apk-gpl (GPL-compatible cores only);
 # default: active cores + kit.
 # Sources are shallow git clones in build/alpine/src/retro (pinned commits
@@ -42,8 +42,8 @@ B=${N72_BUILD:-$OUT/work}
 J=${J:-$(sysctl -n hw.ncpu 2>/dev/null || nproc)}
 MAKE=$(command -v gmake || echo make)
 SED=$(command -v gsed || echo sed)	# the variants' scripts use GNU sed's \|
-GPL_CORES="retroarch fceumm gambatte quicknes gpsp pcsx_rearmed"
-STEPS=${*:-"retroarch gambatte snes9x2002 quicknes picodrive gpsp pcsx_rearmed mame2003_plus kit"}
+GPL_CORES="retroarch gambatte quicknes gpsp pcsx_rearmed"
+STEPS=${*:-"retroarch gambatte snes9x2005 quicknes picodrive gpsp pcsx_rearmed mame2003_plus kit"}
 
 N72_CC=${N72_CC:-gcc}
 case $N72_CC in
@@ -386,7 +386,7 @@ for s in $STEPS; do
 		install -m 0755 "$OUT/out/bin/retroarch" "$gpl/usr/bin/retroarch"
 		install -m 0755 "$NR/tools/n72-retro-launch" "$gpl/usr/bin/n72-retro-launch"
 		install -m 0644 "$NR/tools/defaults.cfg" "$gpl/usr/share/n72-retro/defaults.cfg"
-		for core in fceumm gambatte quicknes gpsp pcsx_rearmed; do
+		for core in gambatte quicknes gpsp pcsx_rearmed; do
 			[ -f "$OUT/out/cores/${core}_libretro.so" ] &&
 				install -m 0755 "$OUT/out/cores/${core}_libretro.so" "$gpl/usr/lib/libretro/"
 		done

@@ -15,6 +15,6 @@ jobs:
       - name: Check build script & public GPL core list
         run: |
           sh -n build.sh
-          grep -q '^GPL_CORES="retroarch fceumm gambatte quicknes gpsp pcsx_rearmed"' build.sh
+          grep -q '^GPL_CORES="retroarch gambatte quicknes gpsp pcsx_rearmed"' build.sh
           grep -q 'apk-gpl)' build.sh
           test -f LICENSE && test -f SOURCES.md
