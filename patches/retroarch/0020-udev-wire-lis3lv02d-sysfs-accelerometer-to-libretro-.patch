@@ -5,8 +5,8 @@ Subject: [PATCH] udev: wire lis3lv02d sysfs accelerometer to libretro sensor
  API
 
 ---
- input/drivers/udev_input.c | 119 ++++++++++++++++++++++++++++++++++++-
- 1 file changed, 118 insertions(+), 1 deletion(-)
+ input/drivers/udev_input.c | 121 ++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 120 insertions(+), 1 deletion(-)
 
 diff --git a/input/drivers/udev_input.c b/input/drivers/udev_input.c
 index ee1f4e9..a31e08b 100644
@@ -107,7 +107,7 @@ index ee1f4e9..a31e08b 100644
  static bool udev_set_sensor_state(void *data, unsigned port, enum retro_sensor_action action, unsigned rate)
  {
     udev_input_t *udev = (udev_input_t*)data;
-@@ -4268,11 +4338,40 @@ static bool udev_set_sensor_state(void *data, unsigned port, enum retro_sensor_a
+@@ -4268,11 +4338,42 @@ static bool udev_set_sensor_state(void *data, unsigned port, enum retro_sensor_a
           /* If already disabled, then do nothing */
           linux_close_illuminance_sensor(udev->illuminance_sensor); /* noop if NULL */
           udev->illuminance_sensor = NULL;
@@ -127,6 +127,8 @@ index ee1f4e9..a31e08b 100644
 +         return true;
 +
 +      case RETRO_SENSOR_ACCELEROMETER_ENABLE:
++         if (udev->accel_fd < 0)
++            udev->accel_fd = open("/sys/devices/faux/lis3lv02d/position", O_RDONLY | O_CLOEXEC);
 +         if (udev->accel_fd < 0)
 +            udev->accel_fd = open("/sys/devices/platform/lis3lv02d/position", O_RDONLY | O_CLOEXEC);
 +         if (udev->accel_fd < 0)
@@ -149,7 +151,7 @@ index ee1f4e9..a31e08b 100644
        case RETRO_SENSOR_ILLUMINANCE_ENABLE:
           if (udev->illuminance_sensor)
              /* If we already have a sensor, just set the rate */
-@@ -4297,6 +4396,21 @@ static float udev_get_sensor_input(void *data, unsigned port, unsigned id)
+@@ -4297,6 +4398,21 @@ static float udev_get_sensor_input(void *data, unsigned port, unsigned id)
  
     switch (id)
     {
@@ -171,7 +173,7 @@ index ee1f4e9..a31e08b 100644
        case RETRO_SENSOR_ILLUMINANCE:
           if (udev->illuminance_sensor)
              return linux_get_illuminance_reading(udev->illuminance_sensor);
-@@ -4372,6 +4486,9 @@ static void *udev_input_init(const char *joypad_driver)
+@@ -4372,6 +4488,9 @@ static void *udev_input_init(const char *joypad_driver)
     if (!udev)
        return NULL;
  
