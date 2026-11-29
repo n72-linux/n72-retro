@@ -379,7 +379,7 @@ for s in $STEPS; do
 	kit-gpl|apk-gpl)
 		# Publicly distributable staging (GPL/LGPL/CC-BY only; excludes
 		# non-commercial snes9x2002, snes9x2005, picodrive, mame2003_plus)
-		local gpl="$OUT/out-gpl" core
+		gpl="$OUT/out-gpl"
 		rm -rf "$gpl"
 		mkdir -p "$gpl/usr/bin" "$gpl/usr/lib/libretro" "$gpl/usr/share/n72-retro/overlays" "$gpl/usr/share/licenses/n72-retro"
 		[ -x "$OUT/out/bin/retroarch" ] || { echo "missing $OUT/out/bin/retroarch: build retroarch first"; exit 1; }
