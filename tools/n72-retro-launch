@@ -10,10 +10,12 @@
 # Settings: the user's /root/.config/retroarch/retroarch.cfg (seeded from
 # defaults.cfg, changed in RetroArch's menu), then this launch's
 # /run/n72-retro.cfg (--appendconfig, so it wins) for what is fixed here.
-R=/root/retro
-# RetroArch's own libraries (libudev-zero) and display layer 0 by its
+R=${N72_RETRO_DATA:-/root/retro}
+SYS_SHARE=/usr/share/n72-retro
+SYS_CORES=/usr/lib/libretro
+# RetroArch's own libraries (legacy kit libudev-zero) and display layer 0 by its
 # DRM driver's name (card numbers change between kernels)
-export LD_LIBRARY_PATH=/root/retro/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+[ -d "$R/lib" ] && export LD_LIBRARY_PATH="$R/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export RETROARCH_DRM_DRIVER=n72-clcd
 rot=90 core= vdrv=${N72_RETRO_VIDEO:-gl1}
 while [ $# -gt 1 ]; do
@@ -58,7 +60,15 @@ if [ "$ext" = zip ]; then
 fi
 [ -n "$core" ] || core=$(core_of "$ext")
 [ -n "$core" ] || { echo "n72-retro-launch: no core for .$ext" >&2; exit 2; }
-[ -f "$R/cores/${core}_libretro.so" ] || { echo "n72-retro-launch: no core $core" >&2; exit 2; }
+core_so=
+if [ -n "${N72_RETRO_CORES:-}" ] && [ -f "$N72_RETRO_CORES/${core}_libretro.so" ]; then
+	core_so="$N72_RETRO_CORES/${core}_libretro.so"
+elif [ -f "$SYS_CORES/${core}_libretro.so" ]; then
+	core_so="$SYS_CORES/${core}_libretro.so"
+elif [ -f "$R/cores/${core}_libretro.so" ]; then
+	core_so="$R/cores/${core}_libretro.so"
+fi
+[ -n "$core_so" ] || { echo "n72-retro-launch: no core $core" >&2; exit 2; }
 
 case $rot in
 270) orient=3 ;;
@@ -76,8 +86,13 @@ pcsx_rearmed)  flat=psx ;;
 mame2003_plus) flat=arcade ;;
 *)             flat=retropad ;;
 esac
-[ -f $R/overlays/flat/$flat.cfg ] || flat=retropad
-overlay=$R/overlays/flat/$flat.cfg
+if [ -d "$SYS_SHARE/overlays/flat" ]; then
+	ov_dir="$SYS_SHARE/overlays/flat"
+else
+	ov_dir="$R/overlays/flat"
+fi
+[ -f "$ov_dir/$flat.cfg" ] || flat=retropad
+overlay="$ov_dir/$flat.cfg"
 
 # Direct ALSA hw:0,0 bypasses dmix resampling and IPC when local audio
 # is active (no Bluetooth) and the PCM device is idle. Fall back to
@@ -97,12 +112,18 @@ if [ -z "$N72_RETRO_DMIX" ] &&
 	audio_rate=$native_rate
 fi
 
-mkdir -p $R/system $R/saves $R/states $R/logs
+mkdir -p "$R/system" "$R/saves" "$R/states" "$R/logs"
 # the user's settings: seeded once from defaults.cfg, then RetroArch's menu
 # owns them (saved on exit)
 CFG=/root/.config/retroarch/retroarch.cfg
 mkdir -p /root/.config/retroarch
-[ -f $CFG ] || cp $R/defaults.cfg $CFG
+if [ ! -f "$CFG" ]; then
+	if [ -f "$SYS_SHARE/defaults.cfg" ]; then
+		cp "$SYS_SHARE/defaults.cfg" "$CFG"
+	elif [ -f "$R/defaults.cfg" ]; then
+		cp "$R/defaults.cfg" "$CFG"
+	fi
+fi
 # what must be so on this device, whatever the menu says. input_max_users:
 # RetroArch polls every user's binds each frame; 8 (its default) cost
 # ~0.35 ms a frame more than 1. A second pad needs "2" here.
@@ -123,5 +144,14 @@ input_overlay = "$overlay"
 input_max_users = "1"
 EOF
 } > /run/n72-retro.cfg
-exec $R/bin/retroarch --config=$CFG --appendconfig=/run/n72-retro.cfg \
-	-L "$R/cores/${core}_libretro.so" "$rom"
+BIN=
+if [ -n "${N72_RETRO_BIN:-}" ] && [ -x "$N72_RETRO_BIN" ]; then
+	BIN="$N72_RETRO_BIN"
+elif [ -x /usr/bin/retroarch ]; then
+	BIN=/usr/bin/retroarch
+elif [ -x "$R/bin/retroarch" ]; then
+	BIN="$R/bin/retroarch"
+fi
+[ -n "$BIN" ] || { echo "n72-retro-launch: retroarch not found" >&2; exit 127; }
+exec "$BIN" --config="$CFG" --appendconfig=/run/n72-retro.cfg \
+	-L "$core_so" "$rom"
