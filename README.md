@@ -76,8 +76,8 @@ On the Mac, with the cross gcc of `n72-alpine/toolchain` (its README;
 container: clang for RetroArch and most cores, Alpine's gcc 15.2 under qemu
 for the tuned ones. The measurements below are of those builds.
 
-Default steps: `retroarch`, `gambatte`, `snes9x2005`, `quicknes`, `picodrive`,
-`gpsp`, `pcsx_rearmed`, `mame2003_plus`, `kit` (`fceumm` and `snes9x2002`
+Default steps: `retroarch`, `gambatte`, `snes9x2002`, `quicknes`, `picodrive`,
+`gpsp`, `pcsx_rearmed`, `mame2003_plus`, `kit` (`fceumm` and `snes9x2005`
 remain opt-in steps; `kit-gpl` / `apk-gpl` package only the GPL-compatible
 subset for public distribution). `vkit` packs build variants (see "Core build
 tuning"). Pinned sources are shallow clones in `build/alpine/src/retro`. Each

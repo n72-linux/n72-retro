@@ -39,8 +39,8 @@ core_of() {
 	# QuickNES is the default NES core; FCEUmm remains usable via --core fceumm if built
 	nes|fds|unf|unif)        echo quicknes ;;
 	gb|gbc|dmg)              echo gambatte ;;
-	# snes9x2005 is the default SNES core; snes9x2002 stays available via --core snes9x2002
-	sfc|smc|fig|swc)         echo snes9x2005 ;;
+	# snes9x2002 (ARM renderer) is the default SNES core; snes9x2005 stays available via --core snes9x2005
+	sfc|smc|fig|swc)         echo snes9x2002 ;;
 	md|gen|smd|sms|gg|32x|sg) echo picodrive ;;
 	gba)                     echo gpsp ;;
 	cue|chd|pbp|m3u|ccd|iso) echo pcsx_rearmed ;;
