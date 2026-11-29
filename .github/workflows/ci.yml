@@ -79,6 +79,7 @@ jobs:
               make -C linux O=/work/build/linux ARCH=arm apple_n72_defconfig
               make -C linux O=/work/build/linux ARCH=arm INSTALL_HDR_PATH=/work/build/linux/usr -j1 headers_install
               make -C n72-gles WORK=/work KHDR=/work/build/linux/usr/include -j"$(nproc)"
+              make -C n72-gles WORK=/work KHDR=/work/build/linux/usr/include install DESTDIR=/work/build/alpine/sysroot-armhf PREFIX=/usr
               [ -d build/alpine/src/retro/common-overlays ] || git clone -q --depth 1 https://github.com/libretro/common-overlays.git build/alpine/src/retro/common-overlays
               N72_CC=gcc KHDR=/work/build/linux/usr/include sh n72-retro/build.sh retroarch gambatte quicknes gpsp pcsx_rearmed apk-gpl
               N72_APK_KEY=/key/n72-apk-key.rsa KHDR=/work/build/linux/usr/include bash n72-alpine/build.sh package n72-retro "${N72_PKG_VER}"
